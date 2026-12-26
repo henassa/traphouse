@@ -36,6 +36,7 @@ export function buildModel(latest, series, now = new Date()) {
     const s = series?.players?.[p.id];
     const cur = {
       elo: p.faceit?.level && p.faceit?.elo ? p.faceit.elo : null,
+      frating: typeof p.faceit?.rating === 'number' ? p.faceit.rating : null,
       premier: p.leetify?.premier ?? null,
       mm: p.leetify?.mmBest?.rank ?? null,
       wingman: p.leetify?.wingman || null,

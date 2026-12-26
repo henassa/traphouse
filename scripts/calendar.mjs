@@ -99,6 +99,26 @@ async function fetchChampionship(c, getJson, key) {
   return out;
 }
 
+async function teamCompetitions(teamId, getJson, key, now) {
+  const headers = { Authorization: `Bearer ${key}` };
+  const team = await getJson(`https://open.faceit.com/data/v4/teams/${teamId}`, { headers, gap: 250 });
+  const members = (team?.members ?? []).map((m) => m.user_id).filter(Boolean).slice(0, 10);
+  const from = Math.floor(now.getTime() / 1000) - 120 * 86400;
+  const out = new Map();
+  for (const uid of members) {
+    const h = await getJson(`https://open.faceit.com/data/v4/players/${uid}/history?game=cs2&from=${from}&limit=50`, { headers, gap: 250 }).catch(() => null);
+    for (const m of h?.items ?? []) {
+      if (m.competition_type !== 'championship' || !m.competition_id) continue;
+      const ours = Object.values(m.teams ?? {}).some((t) => t.team_id === teamId || t.faction_id === teamId);
+      if (!ours) continue;
+      const at = m.finished_at ? new Date(m.finished_at * 1000).toISOString() : null;
+      const prev = out.get(m.competition_id);
+      if (!prev || (at && at > (prev.at ?? ''))) out.set(m.competition_id, { id: m.competition_id, name: m.competition_name ?? null, at });
+    }
+  }
+  return [...out.values()];
+}
+
 // ——— Événements ajoutés à la main ———
 // { "date": "2026-12-28 20:00", "title": "Pracc vs Team X", "game": "valorant", "details": "Ascent / Lotus", "url": "…" }
 function manualEvents(list, zonedToUtc, timezone) {
@@ -171,6 +191,27 @@ export async function buildCalendar({ config, previous, faceitKey, praccUrls, co
     entry.name = c.name ?? entry.name;
     entry.lastSeen = [entry.lastSeen, c.at].filter(Boolean).sort().at(-1) ?? null;
     champs.set(c.id, entry);
+  }
+  // Équipes FACEIT de players.json (« calendar.teams ») : on retrouve leurs compétitions (ESEA…)
+  // dans l'historique des membres de l'équipe, même ceux qui ne sont pas dans le classement.
+  if (faceitKey) {
+    for (const t of config.calendar?.teams ?? []) {
+      const teamId = idFrom(typeof t === 'string' ? t : t.team);
+      if (!teamId) continue;
+      try {
+        const found = await teamCompetitions(teamId, getJson, faceitKey, now);
+        for (const c of found) {
+          const entry = champs.get(c.id) ?? { id: c.id, name: c.name, teams: new Set() };
+          entry.teams.add(teamId);
+          entry.name = c.name ?? entry.name;
+          entry.lastSeen = [entry.lastSeen, c.at].filter(Boolean).sort().at(-1) ?? null;
+          champs.set(c.id, entry);
+        }
+        console.log(`[Calendrier] équipe ${teamId} : ${found.length ? [...new Set(found.map((c) => c.name))].join(', ') : 'aucune compétition récente'}`);
+      } catch (e) {
+        errors.push(`équipe ${teamId} : ${e.message}`);
+      }
+    }
   }
   for (const c of config.calendar?.faceit ?? []) {
     const id = idFrom(c.championship);

@@ -245,6 +245,40 @@ await writeAll(OUT, {
   for (const p of yesterday.valorant.players) if (p.mmr?.elo) p.mmr.elo += Math.round(between(-60, 60));
   for (const p of yesterday.lol.players) if (p.solo) p.solo.lp = Math.max(0, p.solo.lp + Math.round(between(-40, 40)));
   latest.discord = { day: dayKey(now, TZ), positions: positions(yesterday) };
+
+  // FACEIT Rating et stats FACEIT par match, matchs récents Valorant et LoL, serveur Discord.
+  for (const p of latest.players) {
+    if (p.faceit?.level) { p.faceit.rating = Math.round(between(0.75, 1.45) * 100) / 100; p.faceit.ratingMatches = 30; }
+    for (const m of p.matches) {
+      if (m.source !== 'faceit' || m.leetifyId && details[m.leetifyId]) continue;
+      const k = Math.round(between(8, 32));
+      m.fs = { k, d: Math.round(between(10, 22)), a: Math.round(between(2, 9)), adr: Math.round(between(55, 115)), hs: Math.round(between(30, 65)), k3: rand() < 0.3 ? 1 : 0, k4: rand() < 0.12 ? 1 : 0, k5: rand() < 0.03 ? 1 : 0, rating: Math.round(between(0.6, 1.6) * 100) / 100 };
+    }
+  }
+  const VAL_MAPS = ['Ascent', 'Bind', 'Haven', 'Lotus', 'Split', 'Sunset', 'Pearl'];
+  const AGENTS = ['Jett', 'Reyna', 'Omen', 'Sova', 'Killjoy', 'Raze', 'Clove', 'Skye'];
+  for (const p of latest.valorant.players) {
+    if (!p.mmr?.tier) continue;
+    p.recent = Array.from({ length: Math.round(between(1, 5)) }, (_, i) => {
+      const won = rand() < 0.5;
+      const lost = Math.round(between(3, 11));
+      const k = Math.round(between(8, 33));
+      return { id: `val-${p.id}-${i}`, at: new Date(now.getTime() - between(0.5, 13) * 864e5).toISOString(), map: pick(VAL_MAPS), agent: pick(AGENTS),
+        k, d: Math.round(between(9, 20)), a: Math.round(between(2, 10)), acs: Math.round(120 + k * 8 + between(-30, 30)), hs: Math.round(between(15, 40)),
+        score: won ? [13, lost] : [lost, 13], result: won ? 'W' : 'L' };
+    }).sort((a, b) => b.at.localeCompare(a.at));
+  }
+  const CHAMPS = ['Ahri', 'Jinx', 'LeeSin', 'Thresh', 'Yasuo', 'Lux', 'Darius', 'KaiSa'];
+  for (const p of latest.lol.players) {
+    if (!p.solo) continue;
+    p.recent = Array.from({ length: Math.round(between(1, 4)) }, (_, i) => {
+      const r = rand();
+      return { id: `lol-${p.id}-${i}`, at: new Date(now.getTime() - between(0.3, 13) * 864e5).toISOString(), queue: rand() < 0.8 ? 'solo' : 'flex',
+        minutes: Math.round(between(20, 38)), champion: pick(CHAMPS), role: null, k: Math.round(between(1, 15)), d: Math.round(between(0, 10)), a: Math.round(between(2, 18)),
+        cs: Math.round(between(90, 280)), kp: Math.round(between(35, 80)), multi: r < 0.04 ? 'PENTAKILL' : r < 0.12 ? 'QUADRAKILL' : null, result: rand() < 0.52 ? 'W' : 'L', version: '15.24.1' };
+    }).sort((a, b) => b.at.localeCompare(a.at));
+  }
+  latest.server = { name: 'TRAPHOUSE', icon: null, members: 412, online: 87, url: 'https://discord.com/invite/trvphouse', updatedAt: latest.generatedAt };
   await writeFile(`${OUT}/latest.json`, JSON.stringify(latest) + '\n');
 }
 

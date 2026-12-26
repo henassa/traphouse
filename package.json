@@ -12,5 +12,8 @@
     "tailwindcss": "^4.3.5"
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "html-to-image": "^2.3.12"
+  }
 }

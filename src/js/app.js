@@ -1,4 +1,5 @@
 import { mmName, premierColor } from './ranks.js';
+import { renderCard, waitImages } from './cardview.js';
 import { buildModel } from './stats.js';
 import { ago, avatar, delta, esc, faceitBadge, fmt, icon, leetifyRating, mmBadge, premierBadge, wingmanBadge } from './ui.js';
 
@@ -9,13 +10,23 @@ const app = document.getElementById('app');
 // Colonnes du classement : largeur fixe pour que rien ne bouge quand on trie.
 const COLUMNS = {
   elo: { label: 'FACEIT', width: 100 },
+  frating: { label: 'F. Rating', width: 80 },
   premier: { label: 'Premier', width: 96 },
   mm: { label: 'MM', width: 80 },
   wingman: { label: 'Wingman', width: 84 },
   leetify: { label: 'Leetify', width: 76 },
   kd: { label: 'K/D', width: 64 },
-  avg: { label: 'Rating', width: 80 },
+  avg: { label: 'L. Rating', width: 80 },
 };
+
+// Liens vers les profils publics (nouvel onglet).
+const LOL_OPGG = { euw: 'euw', eune: 'eune', tr: 'tr', ru: 'ru', na: 'na', br: 'br', lan: 'lan', las: 'las', kr: 'kr', jp: 'jp', oce: 'oce' };
+const steamUrl = (p) => `https://steamcommunity.com/profiles/${p.steam64}`;
+const leetifyUrl = (p) => `https://leetify.com/app/profile/${p.steam64}`;
+const trackerUrl = (p) => `https://tracker.gg/valorant/profile/riot/${encodeURIComponent(p.riotId ?? '')}/overview`;
+const opggUrl = (p) => `https://www.op.gg/summoners/${LOL_OPGG[p.region] ?? 'euw'}/${encodeURIComponent((p.riotId ?? '').replace('#', '-'))}`;
+const ext = (url, html, cls = '') => (url ? `<a class="ext ${cls}" href="${esc(url)}" target="_blank" rel="noopener">${html}</a>` : html);
+const whoCell = (p, url) => `<td class="who">${ext(url, `<span class="who-in">${avatar(p, 32)}<span>${esc(p.name)}</span></span>`, 'who-link')}</td>`;
 
 const VAL_COLUMNS = {
   elo: { label: 'Rang', width: 170 },
@@ -63,9 +74,11 @@ const state = {
   // Toujours par ELO FACEIT à l'ouverture, du plus haut au plus bas.
   sort: 'elo',
   sortDir: 'desc',
-  page: location.hash === '#calendrier' ? 'calendar' : location.hash === '#feed' ? 'feed' : 'ladder',
+  page: ({ '#calendrier': 'calendar', '#feed': 'feed', '#images': 'images' })[location.hash] ?? 'ladder',
   game: location.hash === '#valorant' ? 'val' : location.hash === '#lol' ? 'lol' : 'cs',
-  feedAll: false,
+  feedGame: 'all',
+  feedHl: false,
+  img: { games: ['cs', 'valorant', 'lol'], top: '10', layout: 'wide', title: 'TRAPHOUSE', subtitle: '', arrows: true },
   bundle: null,
   lolSort: 'solo',
   lolSortDir: 'desc',
@@ -118,6 +131,8 @@ function staleBanner() {
 
 function rankingRows() {
   const { sort, sortDir, query } = state;
+  // La colonne FACEIT Rating n'apparaît que si l'API FACEIT en donne au moins un.
+  const COLS = Object.fromEntries(Object.entries(COLUMNS).filter(([k]) => k !== 'frating' || state.model.players.some((p) => p.cur.frating != null)));
   const q = query.trim().toLowerCase();
   const dir = sortDir === 'asc' ? 1 : -1;
   // Les joueurs sans valeur restent en bas, quel que soit le sens du tri.
@@ -140,11 +155,12 @@ function rankingRows() {
     if (v == null && key === 'elo' && p.faceit?.unranked) return '<span class="muted text-[12px]">Non classé</span>';
     if (v == null) return dash;
     switch (key) {
-      case 'elo': return `<span class="inline-flex items-center gap-1">${faceitBadge(p.faceit.level, 20)}<b>${fmt(v)}</b></span>${small(p.delta[1].elo)}`;
+      case 'elo': return ext(p.faceit?.url, `<span class="inline-flex items-center gap-1">${faceitBadge(p.faceit.level, 20)}<b>${fmt(v)}</b></span>`) + small(p.delta[1].elo);
+      case 'frating': return `<b class="${v >= 1 ? 'up' : 'down'}">${two(v)}</b>`;
       case 'premier': return `${premierBadge(v, premierColor(v))}${small(p.delta[1].premier)}`;
       case 'mm': return mmBadge(v, `${mmName(v)} · ${p.leetify.mmBest.map}`, 24);
       case 'wingman': return wingmanBadge(v, mmName(v), 24);
-      case 'leetify': return `<b class="${v >= 0 ? 'up' : 'down'}">${v > 0 ? '+' : ''}${two(v)}</b>`;
+      case 'leetify': return ext(leetifyUrl(p), `<b class="${v >= 0 ? 'up' : 'down'}">${v > 0 ? '+' : ''}${two(v)}</b>`);
       case 'aim': return `<b>${Math.round(v)}</b>`;
       case 'avg': { const x = Math.abs(v) <= 1 ? v * 100 : v; return `<b class="${x >= 0 ? 'up' : 'down'}">${x > 0 ? '+' : ''}${two(x)}</b>`; }
       default: return `<b class="${v >= 1 ? 'up' : 'down'}">${two(v)}</b>`;
@@ -152,17 +168,17 @@ function rankingRows() {
   };
 
   const arrow = (k) => `<span class="arrow">${k === sort ? (sortDir === 'asc' ? '▲' : '▼') : ''}</span>`;
-  const head = Object.entries(COLUMNS).map(([k, c]) =>
+  const head = Object.entries(COLS).map(([k, c]) =>
     `<th><a href="#" data-sort="${k}" class="${k === sort ? 'accent' : ''}">${c.label}${arrow(k)}</a></th>`).join('');
-  const cols = `<col style="width:30px"><col style="width:150px">${Object.values(COLUMNS).map((c) => `<col style="width:${c.width}px">`).join('')}`;
-  const total = 180 + Object.values(COLUMNS).reduce((n, c) => n + c.width, 0);
+  const cols = `<col style="width:30px"><col style="width:150px">${Object.values(COLS).map((c) => `<col style="width:${c.width}px">`).join('')}`;
+  const total = 180 + Object.values(COLS).reduce((n, c) => n + c.width, 0);
 
   const rows = shown.map(({ p, i }) => {
     const ranked = p.cur[sort] != null;
     return `<tr>
       <td class="rank ${ranked && i < 3 ? 'accent font-bold' : 'muted'}">${ranked ? i + 1 : '–'}</td>
-      <td class="who"><span class="who-in">${avatar(p, 32)}<span>${esc(p.name)}</span></span></td>
-      ${Object.keys(COLUMNS).map((k) => `<td>${cell(p, k)}</td>`).join('')}
+      ${whoCell(p, steamUrl(p))}
+      ${Object.keys(COLS).map((k) => `<td>${cell(p, k)}</td>`).join('')}
     </tr>`;
   }).join('');
 
@@ -170,7 +186,7 @@ function rankingRows() {
       <table class="ranking" style="width:100%;min-width:${total}px">
         <colgroup>${cols}</colgroup>
         <thead><tr><th class="rank">#</th><th class="who">Joueur</th>${head}</tr></thead>
-        <tbody>${rows || `<tr><td colspan="${2 + Object.keys(COLUMNS).length}" class="muted italic">${q ? 'Aucun joueur trouvé' : 'Aucun joueur'}</td></tr>`}</tbody>
+        <tbody>${rows || `<tr><td colspan="${2 + Object.keys(COLS).length}" class="muted italic">${q ? 'Aucun joueur trouvé' : 'Aucun joueur'}</td></tr>`}</tbody>
       </table>
     </div>`;
 }
@@ -179,6 +195,7 @@ function valPlayers() {
   return (state.latest.valorant?.players ?? []).map((p) => ({
     ...p,
     avatar: p.card ?? null,
+    profileUrl: trackerUrl(p),
     cur: {
       elo: p.mmr?.elo ?? (p.mmr?.tier ? p.mmr.tier * 100 + (p.mmr.rr ?? 0) : null),
       rr: p.mmr?.tier ? p.mmr.rr ?? null : null,
@@ -232,7 +249,7 @@ function tableHtml(columns, sort, sortDir, shown, cell, q) {
     const ranked = p.cur[sort] != null;
     return `<tr>
       <td class="rank ${ranked && i < 3 ? 'accent font-bold' : 'muted'}">${ranked ? i + 1 : '–'}</td>
-      <td class="who"><span class="who-in">${avatar(p, 32)}<span>${esc(p.name)}</span></span></td>
+      ${whoCell(p, p.profileUrl)}
       ${Object.keys(columns).map((k) => `<td>${cell(p, k)}</td>`).join('')}
     </tr>`;
   }).join('');
@@ -250,6 +267,7 @@ function lolPlayers() {
     const g = p.solo ? p.solo.wins + p.solo.losses : null;
     return {
       ...p,
+      profileUrl: opggUrl(p),
       cur: {
         solo: lolScore(p.solo),
         lp: p.solo ? p.solo.lp : null,
@@ -290,14 +308,14 @@ function lolRows() {
   return tableHtml(LOL_COLUMNS, sort, sortDir, shown, cell, q);
 }
 
-const LOL_NOTE = 'Rangs Solo/Duo et Flex via l’API officielle de Riot. LP, victoires et parties en Solo/Duo sur la saison en cours.';
+const LOL_NOTE = 'Rangs Solo/Duo et Flex via l’API officielle de Riot. LP, victoires et parties en Solo/Duo sur la saison en cours. Clique sur un joueur pour ouvrir son profil op.gg.';
 
-const CS_NOTE = 'Évolution FACEIT et Premier depuis hier soir. « Non classé » = compte FACEIT sans niveau (pas encore classé ou en placement après un reset). MM = meilleur rang toutes cartes. Leetify = rating global Leetify, Rating = moyenne des ratings Leetify sur ses derniers matchs. K/D calculé sur les tableaux des scores Leetify depuis le début du suivi.';
-const VAL_NOTE = 'Rang, RR (avec la variation du dernier match) et pic de rang via HenrikDev. K/D et victoires sur les 20 derniers matchs compétitifs.';
+const CS_NOTE = 'Évolution FACEIT et Premier depuis hier soir. « Non classé » = compte FACEIT sans niveau (pas encore classé ou en placement après un reset). MM = meilleur rang toutes cartes. F. Rating = moyenne du FACEIT Rating sur les 30 derniers matchs FACEIT. Leetify = rating global Leetify, L. Rating = moyenne des ratings Leetify sur ses derniers matchs. Clique sur un joueur pour ouvrir son profil Steam, sur l’ELO pour FACEIT, sur le rating Leetify pour Leetify. K/D calculé sur les tableaux des scores Leetify depuis le début du suivi.';
+const VAL_NOTE = 'Rang, RR (avec la variation du dernier match) et pic de rang via HenrikDev. K/D et victoires sur les 20 derniers matchs compétitifs. Clique sur un joueur pour ouvrir son profil tracker.gg.';
 
 function pageTabs() {
   const t = (id, href, label) => `<li aria-selected="${state.page === id}"><a href="${href}" data-page="${id}">${label}</a></li>`;
-  return `<nav class="tabs">${t('ladder', '#', 'Ladder')}${t('calendar', '#calendrier', 'Calendrier')}${t('feed', '#feed', 'Feed CS2')}</nav>`;
+  return `<nav class="tabs" style="grid-template-columns:repeat(4,1fr)">${t('ladder', '#', 'Ladder')}${t('feed', '#feed', 'Feed')}${t('calendar', '#calendrier', 'Calendrier')}${t('images', '#images', 'Images')}</nav>`;
 }
 
 function gameTabs() {
@@ -375,11 +393,14 @@ function calendarPage() {
     <p class="mx-0 mb-0 mt-2 text-[12px] muted">${state.latest.calendar?.generatedAt ? `Mis à jour ${ago(state.latest.calendar.generatedAt, state.now)}. ` : ''}${note}</p>`, 'no-resize');
 }
 
-// ——— Feed CS2 ———
-// Les derniers matchs des membres, avec les gros moments en avant (ACE, 4K, 30 kills…).
-// Le lien ouvre la page du match sur Leetify (où se trouvent les clips Allstar) ou la room FACEIT.
+// ——— Feed (tous les jeux) ———
+// Les derniers matchs des membres, façon fil d'actu : CS2 (FACEIT, Premier, MM…), Valorant et LoL.
+// Les gros moments (ACE, 4K, 30 kills, pentakill, partie parfaite…) sont mis en avant.
 
 const MODE_LABEL = { faceit: 'FACEIT', premier: 'Premier', mm: 'Compétitif', wingman: 'Wingman', renown: 'Renown' };
+const RESULT = { W: ['Victoire', 'up'], L: ['Défaite', 'down'], T: ['Égalité', 'muted'] };
+const two = (v) => v.toFixed(2).replace('.', ',');
+const pic = (url) => (url && state.latest.mirror?.[url] ? BASE + state.latest.mirror[url] : url);
 
 async function loadBundle() {
   if (state.bundle) return;
@@ -391,66 +412,256 @@ async function loadBundle() {
   }
 }
 
-function feedItems() {
-  const since = state.now.getTime() - 14 * 864e5;
-  const items = [];
+function csPosts(since) {
+  const out = [];
   for (const p of state.latest.players ?? []) {
     for (const m of p.matches ?? []) {
       if (new Date(m.at).getTime() < since) continue;
-      const row = m.leetifyId ? state.bundle?.[m.leetifyId]?.players?.find((x) => x.steam64 === p.steam64) : null;
-      const hl = [];
-      if (row?.k5) hl.push(row.k5 > 1 ? `${row.k5} ACES` : 'ACE');
-      else if (row?.k4) hl.push(row.k4 > 1 ? `${row.k4}× 4K` : '4K');
-      if (row?.k >= 30) hl.push(`${row.k} KILLS`);
-      const rating = row?.rating ?? m.rating;
-      const r100 = typeof rating === 'number' ? (Math.abs(rating) <= 1 ? rating * 100 : rating) : null;
-      if (r100 != null && r100 >= 8) hl.push('GROS MATCH');
-      items.push({ p, m, row, hl, rating });
+      const lr = m.leetifyId ? state.bundle?.[m.leetifyId]?.players?.find((x) => x.steam64 === p.steam64) : null;
+      // Stats du tableau Leetify en priorité, sinon celles de FACEIT (matchs FACEIT sans démo sur Leetify).
+      const r = lr ?? m.fs ?? null;
+      const k5 = r?.k5, k4 = r?.k4;
+      const hl = k5 ? (k5 > 1 ? `${k5} ACES` : 'ACE') : k4 ? (k4 > 1 ? `${k4}× 4K` : '4K') : r?.k >= 30 ? `${r.k} KILLS` : null;
+      const where = m.map ? ` sur ${esc(m.map)}` : '';
+      const score = m.score ? ` ${m.score[0]}–${m.score[1]}` : '';
+      const [res] = RESULT[m.result] ?? ['Match terminé'];
+      const text = k5 ? `a mis ${k5 > 1 ? `${k5} aces` : 'un ACE'}${where}`
+        : k4 ? `a sorti ${k4 > 1 ? `${k4} 4K` : 'un 4K'}${where}`
+        : r?.k >= 30 ? `a lâché ${r.k} kills${where}`
+        : `${res}${score}${where}`;
+      const lRating = typeof (lr?.rating ?? m.rating) === 'number' ? (lr?.rating ?? m.rating) : null;
+      const stats = r ? [
+        ['K / D / A', `${r.k} / ${r.d} / ${r.a}`],
+        r.adr != null && ['ADR', Math.round(r.adr)],
+        lRating != null ? ['Leetify', leetifyRating(lRating), lRating >= 0 ? 'up' : 'down'] : m.fs?.rating != null && ['F. Rating', two(m.fs.rating), m.fs.rating >= 1 ? 'up' : 'down'],
+      ].filter(Boolean) : [];
+      out.push({
+        game: 'cs', tag: `CS2 · ${MODE_LABEL[m.source] ?? 'Match'}`, at: m.at, who: p, avatar: pic(p.avatar), profile: steamUrl(p),
+        text, hl, result: m.result, resultText: `${res}${score}${where}`, stats,
+        rank: m.source === 'premier' && m.rank ? premierBadge(m.rank, premierColor(m.rank), 'small') : '',
+        link: m.leetifyId && lr ? `https://leetify.com/app/match-details/${m.leetifyId}` : m.url, linkLabel: m.leetifyId && lr ? 'Voir sur Leetify' : m.url ? 'Voir sur FACEIT' : null,
+      });
     }
   }
-  return items.sort((a, b) => b.m.at.localeCompare(a.m.at));
+  return out;
 }
+
+function valPosts(since) {
+  const out = [];
+  for (const p of state.latest.valorant?.players ?? []) {
+    for (const m of p.recent ?? []) {
+      if (new Date(m.at).getTime() < since) continue;
+      const [res] = RESULT[m.result] ?? ['Match terminé'];
+      const score = m.score ? ` ${m.score[0]}–${m.score[1]}` : '';
+      const where = m.map ? ` sur ${esc(m.map)}` : '';
+      const agent = m.agent ? ` avec ${esc(m.agent)}` : '';
+      const hl = m.k >= 30 ? `${m.k} KILLS` : m.acs >= 300 ? `ACS ${m.acs}` : null;
+      const text = m.k >= 30 ? `a lâché ${m.k} kills${agent}${where}` : m.acs >= 300 ? `a fini à ${m.acs} d’ACS${agent}${where}` : `${res}${score}${where}${agent}`;
+      out.push({
+        game: 'valorant', tag: 'Valorant · Compétitif', at: m.at, who: p, avatar: pic(p.card), profile: trackerUrl(p),
+        text, hl, result: m.result, resultText: `${res}${score}${where}`,
+        stats: [['K / D / A', `${m.k} / ${m.d} / ${m.a}`], m.acs != null && ['ACS', m.acs], m.hs != null && ['HS', `${m.hs} %`]].filter(Boolean),
+        thumb: m.agentId ? `https://media.valorant-api.com/agents/${m.agentId}/displayicon.png` : null,
+        link: trackerUrl(p).replace('/overview', '/matches'), linkLabel: 'Voir sur tracker.gg',
+      });
+    }
+  }
+  return out;
+}
+
+function lolPosts(since) {
+  const out = [];
+  for (const p of state.latest.lol?.players ?? []) {
+    for (const m of p.recent ?? []) {
+      if (new Date(m.at).getTime() < since) continue;
+      const [res] = RESULT[m.result] ?? ['Remake'];
+      const champ = esc(m.champion ?? '');
+      const kda = m.d ? (m.k + m.a) / m.d : null;
+      const perfect = m.d === 0 && m.k + m.a >= 10;
+      const hl = m.multi ?? (perfect ? 'PARFAIT' : kda != null && kda >= 6 ? 'CARRY' : null);
+      const q = m.queue === 'flex' ? 'Flex' : 'Solo/Duo';
+      const text = m.multi ? `a fait un ${m.multi.toLowerCase()} avec ${champ}`
+        : perfect ? `partie parfaite avec ${champ}, zéro mort`
+        : `${res} en ${q} avec ${champ} (${m.minutes} min)`;
+      out.push({
+        game: 'lol', tag: `LoL · ${q}`, at: m.at, who: p, avatar: pic(p.avatar), profile: opggUrl(p),
+        text, hl, result: m.result, resultText: `${res} · ${m.minutes} min`,
+        stats: [['K / D / A', `${m.k} / ${m.d} / ${m.a}`], ['KDA', kda == null ? 'parfait' : two(kda)], ['CS', m.cs], m.kp != null && ['KP', `${m.kp} %`]].filter(Boolean),
+        thumb: m.version && m.champion ? `https://ddragon.leagueoflegends.com/cdn/${m.version}/img/champion/${m.champion}.png` : null,
+        link: opggUrl(p), linkLabel: 'Voir sur op.gg',
+      });
+    }
+  }
+  return out;
+}
+
+const FEED_FILTERS = [['all', 'Tout'], ['cs', 'CS2'], ['valorant', 'Valorant'], ['lol', 'LoL']];
 
 function feedPage() {
   if (!state.bundle) {
     loadBundle().then(() => { if (state.page === 'feed') renderHome(); });
-    return win('Feed CS2', '<p class="m-0 text-[13px]">Chargement des matchs…</p>', 'no-resize');
+    return win('Feed', '<p class="m-0 text-[13px]">Chargement des matchs…</p>', 'no-resize');
   }
-  const all = feedItems();
-  const shown = (state.feedAll ? all : all.filter((x) => x.hl.length)).slice(0, 80);
-  const res = { W: ['Victoire', 'up'], L: ['Défaite', 'down'], T: ['Égalité', 'muted'] };
-  const item = ({ p, m, row, hl, rating }) => {
-    const [label, cls] = res[m.result] ?? ['Terminé', 'muted'];
-    const score = m.score ? ` ${m.score[0]}–${m.score[1]}` : '';
-    const stats = row ? `${row.k}/${row.d}/${row.a}${row.adr != null ? ` · ADR ${Math.round(row.adr)}` : ''}` : '';
-    const rate = typeof rating === 'number' ? `<b class="${rating >= 0 ? 'up' : 'down'}">${leetifyRating(rating)}</b>` : '';
-    const rank = m.source === 'premier' && m.rank ? premierBadge(m.rank, premierColor(m.rank), 'small') : '';
-    const link = m.leetifyId && row ? `https://leetify.com/app/match-details/${m.leetifyId}` : m.url;
-    return `<tr>
-      <td class="feed-who"><span class="who-in">${avatar(p, 32)}<span><b>${esc(p.name)}</b><br><span class="text-[11px] muted">${ago(m.at, state.now)}</span></span></span></td>
-      <td class="feed-match"><span class="muted">${MODE_LABEL[m.source] ?? 'Match'}${m.map ? ` · ${esc(m.map)}` : ''}</span><br><b class="${cls}">${label}${score}</b></td>
-      <td class="feed-stats">${stats}${stats && rate ? '<br>' : ''}${rate}</td>
-      <td class="feed-hl">${hl.map((h) => `<span class="tag accent">${h}</span>`).join(' ')} ${rank}</td>
-      <td class="cal-link">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">Voir</a>` : ''}</td>
-    </tr>`;
+  const since = state.now.getTime() - 14 * 864e5;
+  let posts = [...csPosts(since), ...valPosts(since), ...lolPosts(since)].sort((a, b) => b.at.localeCompare(a.at));
+  if (state.feedGame !== 'all') posts = posts.filter((x) => x.game === state.feedGame);
+  if (state.feedHl) posts = posts.filter((x) => x.hl);
+  posts = posts.slice(0, 80);
+
+  const post = (x) => {
+    const [, cls] = RESULT[x.result] ?? ['', 'muted'];
+    return `<article class="post ${x.hl ? 'post-hl' : ''}">
+      <header class="post-head">
+        ${ext(x.profile, avatar({ ...x.who, avatar: x.avatar }, 40))}
+        <div class="post-who">${ext(x.profile, `<b>${esc(x.who.name)}</b>`)}<span class="muted"> · ${ago(x.at, state.now)}</span><br><span class="post-tag">${x.tag}</span></div>
+        ${x.thumb ? `<img class="post-thumb" src="${esc(x.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+      </header>
+      ${x.hl ? `<div class="post-hl-label">${x.hl}</div>` : ''}
+      <p class="post-text">${x.text}</p>
+      ${x.stats.length ? `<div class="post-stats">${x.stats.map(([l, v, c]) => `<div class="stat"><b class="${c ?? ''}">${v}</b><span>${l}</span></div>`).join('')}</div>` : ''}
+      <footer class="post-foot"><b class="${cls}">${x.resultText}</b>${x.rank ? ` ${x.rank}` : ''}${x.link ? `<a class="post-link" href="${esc(x.link)}" target="_blank" rel="noopener">${x.linkLabel} →</a>` : ''}</footer>
+    </article>`;
   };
-  const toggle = `<label class="feed-toggle text-[13px]"><input type="checkbox" id="feed-all" ${state.feedAll ? 'checked' : ''}> Afficher tous les matchs, pas seulement les gros moments</label>`;
-  const body = shown.length
-    ? `<div class="sunken ranking-scroll"><table class="feed"><tbody>${shown.map(item).join('')}</tbody></table></div>`
-    : `<div class="sunken px-2.5 py-3 text-[13px] muted">${state.feedAll ? 'Aucun match ces 14 derniers jours.' : 'Pas de gros moment ces 14 derniers jours.'}</div>`;
-  return win('Feed CS2', `${toggle}${body}
-    <p class="mx-0 mb-0 mt-2 text-[12px] muted">Matchs des 14 derniers jours. Gros moments : ACE, 4K, 30 kills ou plus, rating Leetify d’au moins +8. « Voir » ouvre le match sur Leetify, avec les clips Allstar quand il y en a, ou la room FACEIT.</p>`, 'no-resize');
+  const chips = FEED_FILTERS.map(([k, l]) => `<button type="button" class="chip ${state.feedGame === k ? 'on' : ''}" data-feed="${k}">${l}</button>`).join('');
+  const body = posts.length ? posts.map(post).join('') : `<div class="sunken px-2.5 py-3 text-[13px] muted">${state.feedHl ? 'Pas de gros moment ces 14 derniers jours.' : 'Aucun match ces 14 derniers jours.'}</div>`;
+  return win('Feed', `<div class="feed-bar">${chips}<label class="feed-toggle"><input type="checkbox" id="feed-hl" ${state.feedHl ? 'checked' : ''}> Gros moments seulement</label></div>
+    <div class="feed-list">${body}</div>
+    <p class="mx-0 mb-0 mt-2 text-[12px] muted">Matchs des 14 derniers jours. Stats CS2 du tableau Leetify, ou de FACEIT pour les matchs FACEIT absents de Leetify. Valorant via HenrikDev, LoL via l’API Riot.</p>`, 'no-resize');
+}
+
+// ——— Colonne de droite : serveur Discord et résumé de la semaine ———
+
+function discordBox() {
+  const s = state.latest.server;
+  const url = s?.url ?? 'https://discord.com/invite/trvphouse';
+  const icon = s?.icon ? `<img class="dc-icon" src="${esc(pic(s.icon))}" alt="">` : '<img class="dc-icon" src="icon-64.png" alt="">';
+  const counts = s?.members != null
+    ? `<p class="dc-counts"><span class="dc-dot"></span><b>${fmt(s.online ?? 0)}</b> en ligne<span class="muted"> · ${fmt(s.members)} membres</span></p>`
+    : '';
+  return win('Discord', `<div class="dc">
+      ${icon}<div><b class="dc-name">${esc(s?.name ?? 'TRAPHOUSE')}</b>${counts}</div>
+    </div>
+    <a class="dc-join" href="${esc(url)}" target="_blank" rel="noopener">Rejoindre le serveur</a>`, 'no-resize side-box');
+}
+
+function weekBox() {
+  const since = state.now.getTime() - 7 * 864e5;
+  const inWeek = (at) => new Date(at).getTime() >= since;
+  const items = [];
+  const best = (list, val) => list.map((p) => ({ p, v: val(p) })).filter((x) => x.v != null && x.v > 0).sort((a, b) => b.v - a.v)[0];
+
+  const cs = state.model.players;
+  const most = best(cs, (p) => (p.matches ?? []).filter((m) => inWeek(m.at)).length);
+  if (most) items.push(['Le plus de matchs CS2', most.p, `${most.v} match${most.v > 1 ? 's' : ''}`, steamUrl(most.p)]);
+  const climb = best(cs, (p) => p.delta?.[7]?.elo);
+  if (climb) items.push(['Plus grosse montée FACEIT', climb.p, `+${fmt(climb.v)} ELO`, climb.p.faceit?.url]);
+  const premier = best(cs, (p) => p.delta?.[7]?.premier);
+  if (premier) items.push(['Plus grosse montée Premier', premier.p, `+${fmt(premier.v)}`, steamUrl(premier.p)]);
+  // En forme : meilleur rating Leetify moyen sur la semaine, 3 matchs minimum.
+  const form = cs.map((p) => {
+    const r = (p.matches ?? []).filter((m) => inWeek(m.at) && typeof m.rating === 'number').map((m) => (Math.abs(m.rating) <= 1 ? m.rating * 100 : m.rating));
+    return { p, v: r.length >= 3 ? r.reduce((a, b) => a + b, 0) / r.length : null, n: r.length };
+  }).filter((x) => x.v != null).sort((a, b) => b.v - a.v)[0];
+  if (form) items.push(['Le plus en forme', form.p, `${form.v > 0 ? '+' : ''}${two(form.v)} de rating sur ${form.n} matchs`, leetifyUrl(form.p)]);
+  const val = best(state.latest.valorant?.players ?? [], (p) => (p.recent ?? []).filter((m) => inWeek(m.at)).length);
+  if (val) items.push(['Le plus de matchs Valorant', { ...val.p, avatar: val.p.card }, `${val.v}${val.v >= 10 ? '+' : ''} match${val.v > 1 ? 's' : ''}`, trackerUrl(val.p)]);
+  const lol = best(state.latest.lol?.players ?? [], (p) => (p.recent ?? []).filter((m) => inWeek(m.at)).length);
+  if (lol) items.push(['Le plus de parties LoL', lol.p, `${lol.v}${lol.v >= 10 ? '+' : ''} partie${lol.v > 1 ? 's' : ''}`, opggUrl(lol.p)]);
+
+  const list = items.map(([label, p, value, url]) => `<li>
+      ${ext(url, avatar({ ...p, avatar: pic(p.avatar) }, 32))}
+      <div><span class="wk-label">${label}</span><br>${ext(url, `<b>${esc(p.name)}</b>`)} <span class="muted">· ${value}</span></div>
+    </li>`).join('');
+  return win('Cette semaine', list ? `<ul class="wk">${list}</ul>` : '<p class="m-0 text-[13px] muted">Pas encore assez de matchs cette semaine.</p>', 'no-resize side-box');
+}
+
+// ——— Générateur d'images ———
+
+function imagesPage() {
+  const o = state.img;
+  const check = (k, l) => `<label class="img-opt"><input type="checkbox" data-img-game="${k}" ${o.games.includes(k) ? 'checked' : ''}> ${l}</label>`;
+  // Boutons à choix unique (les boutons radio n'ont pas de style dans le thème).
+  const radio = (name, v, l, cur) => `<button type="button" class="chip ${cur === v ? 'on' : ''}" data-img-set="${name}" data-value="${v}">${l}</button>`;
+  return win('Générateur d’images', `<div class="img-tool">
+      <div class="img-form">
+        <fieldset><legend>Jeux</legend>${check('cs', 'CS2')}${check('valorant', 'Valorant')}${check('lol', 'League of Legends')}</fieldset>
+        <fieldset><legend>Joueurs par classement</legend><div class="chips">${[5, 10, 15, 20].map((n) => radio('top', String(n), `Top ${n}`, String(o.top))).join('')}</div></fieldset>
+        <fieldset><legend>Format</legend><div class="chips">${radio('layout', 'wide', 'Paysage', o.layout)}${radio('layout', 'tall', 'Vertical', o.layout)}</div></fieldset>
+        <fieldset><legend>Textes</legend>
+          <input class="search" type="text" data-img="title" value="${esc(o.title)}" placeholder="Titre">
+          <input class="search mt-1.5" type="text" data-img="subtitle" value="${esc(o.subtitle)}" placeholder="Sous-titre">
+          <label class="img-opt mt-1.5"><input type="checkbox" data-img="arrows" ${o.arrows ? 'checked' : ''}> Flèches depuis le dernier classement Discord</label>
+        </fieldset>
+        <button type="button" id="img-download" class="dc-join">Télécharger le PNG</button>
+        <p id="img-status" class="text-[12px] muted m-0 mt-1.5"></p>
+      </div>
+      <div class="img-preview sunken"><div id="img-card">${renderCard(state.latest, { ...o, base: BASE, top: Number(o.top) })}</div></div>
+    </div>
+    <p class="mx-0 mb-0 mt-2 text-[12px] muted">Le visuel reprend le style du site (thème clair ou sombre selon ton appareil). L’image est générée dans ton navigateur, en haute définition.</p>`, 'no-resize');
+}
+
+function refreshCard() {
+  const el = document.getElementById('img-card');
+  if (!el) return;
+  el.innerHTML = renderCard(state.latest, { ...state.img, base: BASE, top: Number(state.img.top) });
+  fitPreview();
+}
+
+// L'aperçu est réduit pour tenir dans la page ; l'image téléchargée garde sa taille réelle.
+function fitPreview() {
+  const el = document.getElementById('img-card');
+  const box = el?.parentElement;
+  const card = el?.querySelector('.card-root');
+  if (!card) return;
+  el.style.zoom = '';
+  el.style.zoom = String(Math.min(1, (box.clientWidth - 2) / card.offsetWidth));
+}
+window.addEventListener('resize', fitPreview);
+
+async function downloadCard() {
+  const status = document.getElementById('img-status');
+  const node = document.querySelector('#img-card .card-root');
+  if (!node) return;
+  status.textContent = 'Génération…';
+  try {
+    if (!window.htmlToImage) {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'js/vendor/html-to-image.js';
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('bibliothèque introuvable'));
+        document.head.append(s);
+      });
+    }
+    await waitImages(node);
+    const holder = document.getElementById('img-card');
+    const zoom = holder.style.zoom;
+    holder.style.zoom = '';
+    let url;
+    try { url = await window.htmlToImage.toPng(node, { pixelRatio: 2, cacheBust: true }); } finally { holder.style.zoom = zoom; }
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `traphouse-classement-${new Date().toISOString().slice(0, 10)}.png`;
+    a.click();
+    status.textContent = 'Image téléchargée.';
+  } catch (e) {
+    status.textContent = `Impossible de générer l’image (${e.message ?? e}).`;
+  }
 }
 
 function homeContent() {
-  if (state.page === 'calendar') return pageTabs() + calendarPage() + footer();
-  if (state.page === 'feed') return pageTabs() + feedPage() + footer();
-  return pageTabs() + gameTabs() + ranking() + footer();
+  const side = `<aside class="side">${discordBox()}${weekBox()}</aside>`;
+  const main = state.page === 'calendar' ? calendarPage()
+    : state.page === 'feed' ? feedPage()
+    : state.page === 'images' ? imagesPage()
+    : gameTabs() + ranking();
+  return `${pageTabs()}<div class="layout"><div class="main-col">${main}</div>${side}</div>${footer()}`;
 }
 
 function renderHome() {
   document.title = 'TRAPHOUSE';
   app.innerHTML = `<div class="app"><div id="content">${homeContent()}</div></div>`;
+  if (state.page === 'images') fitPreview();
 }
 
 function sortBy(key) {
@@ -490,7 +701,7 @@ app.addEventListener('click', (e) => {
   if (page) {
     e.preventDefault();
     state.page = page.dataset.page;
-    const hash = state.page === 'calendar' ? '#calendrier' : state.page === 'feed' ? '#feed' : state.game === 'val' ? '#valorant' : state.game === 'lol' ? '#lol' : '';
+    const hash = ({ calendar: '#calendrier', feed: '#feed', images: '#images' })[state.page] ?? (state.game === 'val' ? '#valorant' : state.game === 'lol' ? '#lol' : '');
     history.replaceState(null, '', hash || location.pathname + location.search);
     renderHome();
     return;
@@ -503,6 +714,16 @@ app.addEventListener('click', (e) => {
     renderHome();
     return;
   }
+  const chip = e.target.closest('[data-feed]');
+  if (chip) { state.feedGame = chip.dataset.feed; renderHome(); return; }
+  if (e.target.closest('#img-download')) { downloadCard(); return; }
+  const set = e.target.closest('[data-img-set]');
+  if (set) {
+    state.img[set.dataset.imgSet] = set.dataset.value;
+    set.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === set));
+    refreshCard();
+    return;
+  }
   const sortLink = e.target.closest('[data-sort]');
   if (sortLink) {
     e.preventDefault();
@@ -511,13 +732,27 @@ app.addEventListener('click', (e) => {
 });
 
 app.addEventListener('change', (e) => {
-  if (e.target.id === 'feed-all') {
-    state.feedAll = e.target.checked;
-    renderHome();
+  const t = e.target;
+  if (t.id === 'feed-hl') { state.feedHl = t.checked; renderHome(); return; }
+  if (t.dataset.imgGame) {
+    const set = new Set(state.img.games);
+    if (t.checked) set.add(t.dataset.imgGame); else set.delete(t.dataset.imgGame);
+    state.img.games = ['cs', 'valorant', 'lol'].filter((k) => set.has(k));
+    refreshCard();
+    return;
+  }
+  if (t.dataset.img) {
+    state.img[t.dataset.img] = t.type === 'checkbox' ? t.checked : t.value;
+    refreshCard();
   }
 });
 
 app.addEventListener('input', (e) => {
+  if (e.target.dataset.img === 'title' || e.target.dataset.img === 'subtitle') {
+    state.img[e.target.dataset.img] = e.target.value;
+    refreshCard();
+    return;
+  }
   if (e.target.id === 'search') {
     state.query = e.target.value;
     rerenderRows();

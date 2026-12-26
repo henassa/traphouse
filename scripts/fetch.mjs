@@ -75,18 +75,41 @@ async function fetchFaceit(player) {
     { headers: auth, gap: 250 },
   );
 
+  // Stats FACEIT des derniers matchs (kills, ADR, multi-kills, FACEIT Rating) : feed et colonne « FACEIT Rating ».
+  const stats = await getJson(`${base}/players/${profile.player_id}/games/cs2/stats?offset=0&limit=30`, { headers: auth, gap: 250 }).catch(() => null);
+  const byMatch = new Map();
+  const ratings = [];
+  for (const it of stats?.items ?? []) {
+    const st = it.stats ?? {};
+    const id = st['Match Id'] ?? st['Match ID'];
+    if (!id) continue;
+    const n = (k) => (st[k] != null && st[k] !== '' && Number.isFinite(Number(st[k])) ? Number(st[k]) : null);
+    // Le nom exact du champ n'est pas documenté : on prend la première clé qui parle de « rating ».
+    const ratingKey = Object.keys(st).find((k) => /faceit rating/i.test(k)) ?? Object.keys(st).find((k) => /^rating$/i.test(k));
+    const rating = ratingKey ? n(ratingKey) : null;
+    if (rating != null) ratings.push(rating);
+    byMatch.set(id, { k: n('Kills'), d: n('Deaths'), a: n('Assists'), adr: n('ADR'), hs: n('Headshots %'), k3: n('Triple Kills'), k4: n('Quadro Kills'), k5: n('Penta Kills'), rating, map: st.Map ?? null, score: st.Score ?? null });
+  }
+  const faceitRating = ratings.length ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 100) / 100 : null;
+
   const matches = (history?.items ?? [])
     .filter((m) => m.status === 'finished' || m.finished_at)
     .map((m) => {
       const faction = Object.entries(m.teams ?? {}).find(([, t]) =>
         t.players?.some((p) => p.player_id === profile.player_id),
       )?.[0];
+      const fs = byMatch.get(m.match_id) ?? null;
+      const scoreParts = String(fs?.score ?? '').split('/').map((x) => Number(x.trim()));
       return {
         id: `faceit:${m.match_id}`,
         source: 'faceit',
         at: new Date(m.finished_at * 1000).toISOString(),
         result: !m.results?.winner || !faction ? null : m.results.winner === faction ? 'W' : 'L',
         url: m.faceit_url?.replace('{lang}', 'fr') ?? null,
+        ...(fs ? { fs: { k: fs.k, d: fs.d, a: fs.a, adr: fs.adr, hs: fs.hs, k3: fs.k3, k4: fs.k4, k5: fs.k5, rating: fs.rating } } : {}),
+        ...(fs?.map ? { map: mapLabel(fs.map) } : {}),
+        // « 13 / 9 » sans dire quel camp est le nôtre : on oriente le score d'après le résultat.
+        ...(scoreParts.length === 2 && scoreParts.every(Number.isFinite) ? { score: [...scoreParts].sort((a, b) => (m.results?.winner === faction ? b - a : a - b)) } : {}),
       };
     });
 
@@ -108,6 +131,8 @@ async function fetchFaceit(player) {
       elo: unranked ? null : cs2.faceit_elo,
       level: unranked ? null : cs2.skill_level,
       unranked,
+      rating: faceitRating,
+      ratingMatches: ratings.length,
       url: `https://www.faceit.com/fr/players/${profile.nickname}`,
     },
     matches,
@@ -532,7 +557,36 @@ async function main() {
     console.log(`[Calendrier] erreur : ${e.message}`);
   }
 
-  const latest = { generatedAt: now.toISOString(), timezone, group: config.group ?? 'Traphouse', sources, players, valorant, lol, calendar, discord: previous.discord ?? null };
+  // Serveur Discord (lien d'invitation) : nom, icône, membres et membres en ligne pour l'encart du site.
+  let server = previous.server ?? null;
+  const invite = String(config.discordInvite ?? 'https://discord.com/invite/trvphouse').split('/').filter(Boolean).pop();
+  try {
+    const inv = await getJson(`https://discord.com/api/v10/invites/${encodeURIComponent(invite)}?with_counts=true`, { gap: 0, tries: 2 });
+    if (inv?.guild) {
+      server = {
+        name: inv.guild.name,
+        icon: inv.guild.icon ? `https://cdn.discordapp.com/icons/${inv.guild.id}/${inv.guild.icon}.png?size=128` : null,
+        members: inv.approximate_member_count ?? null,
+        online: inv.approximate_presence_count ?? null,
+        url: `https://discord.com/invite/${invite}`,
+        updatedAt: now.toISOString(),
+      };
+      console.log(`[Discord] serveur ${server.name} : ${server.members} membres, ${server.online} en ligne`);
+    }
+  } catch (e) {
+    console.log(`[Discord] invitation illisible (${e.message}), on garde les chiffres précédents`);
+  }
+
+  const latest = { generatedAt: now.toISOString(), timezone, group: config.group ?? 'Traphouse', sources, players, valorant, lol, calendar, server, discord: previous.discord ?? null };
+
+  // Copie des avatars sur le site : le générateur d'images peut alors les dessiner dans un PNG
+  // (les images d'un autre site sont bloquées dans un canvas).
+  latest.mirror = await mirrorImages([
+    ...players.map((p) => p.avatar),
+    ...(valorant?.players ?? []).map((p) => p.card),
+    ...(lol?.players ?? []).map((p) => p.avatar),
+    server?.icon,
+  ]);
   const series = updateSeries(prevSeries, dayKey(now, timezone), players);
 
   // Écrit dans data/, qui n'est pas suivi par git : le workflow publie ces fichiers avec le site.
@@ -547,6 +601,31 @@ async function main() {
     latest.discord = discord;
     await writeFile(join(DATA, 'latest.json'), JSON.stringify(latest));
   }
+}
+
+async function mirrorImages(urls) {
+  const { createHash } = await import('node:crypto');
+  const dir = join(DATA, 'img');
+  await mkdir(dir, { recursive: true });
+  const todo = [...new Set(urls.filter((u) => typeof u === 'string' && /^https:\/\//.test(u)))];
+  const map = {};
+  let ok = 0;
+  for (let i = 0; i < todo.length; i += 6) {
+    await Promise.all(todo.slice(i, i + 6).map(async (url) => {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+        if (!res.ok) return;
+        const type = res.headers.get('content-type') ?? '';
+        const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : type.includes('gif') ? 'gif' : 'jpg';
+        const name = `${createHash('sha1').update(url).digest('hex').slice(0, 16)}.${ext}`;
+        await writeFile(join(dir, name), Buffer.from(await res.arrayBuffer()));
+        map[url] = `img/${name}`;
+        ok++;
+      } catch {}
+    }));
+  }
+  console.log(`Images copiées sur le site : ${ok}/${todo.length}`);
+  return map;
 }
 
 main().catch((e) => {

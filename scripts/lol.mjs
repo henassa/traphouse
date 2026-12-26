@@ -52,6 +52,7 @@ export async function fetchLol(config, previous, key, now) {
   const version = await ddragonVersion();
   const sources = { ok: 0, failed: 0, error: null };
   const players = [];
+  const matchCache = new Map();
   let down = false;
 
   for (const p of entries) {
@@ -79,6 +80,35 @@ export async function fetchLol(config, previous, key, now) {
         const leagues = await riot(`https://${platform}.api.riotgames.com/lol/league/v4/entries/by-puuid/${out.puuid}`, key);
         out.solo = queue(leagues, 'RANKED_SOLO_5x5');
         out.flex = queue(leagues, 'RANKED_FLEX_SR');
+        // Parties classées récentes pour le feed (match-v5) : seules les nouvelles sont demandées en détail.
+        const ids = (await riot(`https://${regional}.api.riotgames.com/lol/match/v5/matches/by-puuid/${out.puuid}/ids?type=ranked&start=0&count=5`, key)) ?? [];
+        const known = new Map((prev.recent ?? []).map((m) => [m.id, m]));
+        const recent = [];
+        for (const id of ids) {
+          if (known.has(id)) { recent.push(known.get(id)); continue; }
+          if (!matchCache.has(id)) matchCache.set(id, await riot(`https://${regional}.api.riotgames.com/lol/match/v5/matches/${id}`, key).catch(() => null));
+          const m = matchCache.get(id);
+          const me = m?.info?.participants?.find((x) => x.puuid === out.puuid);
+          if (!me) continue;
+          const team = m.info.participants.filter((x) => x.teamId === me.teamId);
+          const teamKills = team.reduce((n, x) => n + (x.kills ?? 0), 0);
+          recent.push({
+            id,
+            at: new Date(m.info.gameEndTimestamp ?? m.info.gameCreation).toISOString(),
+            queue: m.info.queueId === 440 ? 'flex' : 'solo',
+            minutes: Math.round((m.info.gameDuration ?? 0) / 60),
+            champion: me.championName,
+            role: me.teamPosition || null,
+            k: me.kills, d: me.deaths, a: me.assists,
+            cs: (me.totalMinionsKilled ?? 0) + (me.neutralMinionsKilled ?? 0),
+            kp: teamKills ? Math.round(((me.kills + me.assists) / teamKills) * 100) : null,
+            multi: me.pentaKills ? 'PENTAKILL' : me.quadraKills ? 'QUADRAKILL' : null,
+            result: me.gameEndedInEarlySurrender ? null : me.win ? 'W' : 'L',
+            version,
+          });
+        }
+        const merged = new Map([...(prev.recent ?? []), ...recent].map((m) => [m.id, m]));
+        out.recent = [...merged.values()].filter((m) => now - new Date(m.at) < 14 * 864e5).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10);
         out.updatedAt = now.toISOString();
         sources.ok++;
       } catch (e) {

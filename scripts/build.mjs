@@ -33,6 +33,10 @@ execFileSync('npx', ['@tailwindcss/cli', '-i', 'src/styles.css', '-o', `${out}/a
 await cp('src/index.html', `${out}/index.html`);
 await cp('src/card.html', `${out}/card.html`);
 await cp('src/js', `${out}/js`, { recursive: true });
+// Export PNG du générateur d'images (bibliothèque MIT, chargée seulement quand on clique sur Télécharger).
+await mkdir(`${out}/js/vendor`, { recursive: true });
+await cp('node_modules/html-to-image/dist/html-to-image.js', `${out}/js/vendor/html-to-image.js`);
+await cp('node_modules/html-to-image/LICENSE', `${out}/js/vendor/html-to-image.LICENSE`);
 for (const f of ['icon-32.png', 'icon-64.png', 'icon-180.png']) await cp(`src/${f}`, `${out}/${f}`);
 await cp('src/img', `${out}/img`, { recursive: true });
 // Liste des emblèmes Premier / MM déposés dans src/img/ranks, pour que le site sache lesquels existent.

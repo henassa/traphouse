@@ -100,6 +100,34 @@ export async function downloadTiers(dir) {
   return saved;
 }
 
+// Derniers matchs compétitifs (API v4 de HenrikDev, en direct de Riot) pour le feed.
+async function fetchRecent(p, key) {
+  const list = await henrik(`/v4/matches/${p.region}/pc/${enc(p.name)}/${enc(p.tag)}?mode=competitive&size=5`, key);
+  if (!Array.isArray(list)) return [];
+  const me = (m) => m.players?.find((x) => String(x.name).toLowerCase() === p.name.toLowerCase() && String(x.tag).toLowerCase() === p.tag.toLowerCase());
+  return list.filter((m) => m.metadata?.match_id && me(m)).map((m) => {
+    const pl = me(m);
+    const s = pl.stats ?? {};
+    const mine = m.teams?.find((t) => t.team_id === pl.team_id);
+    const won = mine?.rounds?.won, lost = mine?.rounds?.lost;
+    const rounds = typeof won === 'number' && typeof lost === 'number' ? won + lost : 0;
+    const shots = (s.headshots ?? 0) + (s.bodyshots ?? 0) + (s.legshots ?? 0);
+    const start = m.metadata.started_at ? new Date(m.metadata.started_at).getTime() : null;
+    return {
+      id: m.metadata.match_id,
+      at: start ? new Date(start + (m.metadata.game_length_in_ms ?? 0)).toISOString() : null,
+      map: m.metadata.map?.name ?? null,
+      agent: pl.agent?.name ?? null,
+      agentId: pl.agent?.id ?? null,
+      k: s.kills ?? 0, d: s.deaths ?? 0, a: s.assists ?? 0,
+      acs: rounds ? Math.round((s.score ?? 0) / rounds) : null,
+      hs: shots ? Math.round(((s.headshots ?? 0) / shots) * 100) : null,
+      score: rounds ? [won, lost] : null,
+      result: !rounds ? null : won > lost ? 'W' : won < lost ? 'L' : 'T',
+    };
+  }).filter((m) => m.at);
+}
+
 export async function fetchValorant(config, previous, key, now) {
   const entries = (config.valorant ?? []).map((e) => parseRiotId(e, config.valorantRegion)).filter(Boolean);
   const prevById = new Map((previous?.players ?? []).map((p) => [p.id, p]));
@@ -121,6 +149,12 @@ export async function fetchValorant(config, previous, key, now) {
         if (mmr) out.mmr = mmr;
         const stats = await fetchStats(p, key).catch((e) => { out.errors.push(`stats : ${e.message}`); return null; });
         if (stats) out.stats = stats;
+        // Matchs des 14 derniers jours pour le feed (10 au plus par joueur).
+        const recent = await fetchRecent(p, key).catch((e) => { out.errors.push(`matchs : ${e.message}`); return null; });
+        if (recent) {
+          const byId = new Map([...(prev.recent ?? []), ...recent].map((m) => [m.id, m]));
+          out.recent = [...byId.values()].filter((m) => now - new Date(m.at) < 14 * 864e5).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10);
+        }
         out.updatedAt = now.toISOString();
         sources.ok++;
       } catch (e) {
