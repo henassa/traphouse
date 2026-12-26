@@ -7,6 +7,7 @@ import { downloadTiers, fetchValorant } from './valorant.mjs';
 import { fetchLol } from './lol.mjs';
 import { trackDay } from './discord.mjs';
 import { buildCalendar } from './calendar.mjs';
+import { fetchStreams, sendAlerts } from './alerts.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const DATA = join(ROOT, 'data');
@@ -577,7 +578,22 @@ async function main() {
     console.log(`[Discord] invitation illisible (${e.message}), on garde les chiffres précédents`);
   }
 
-  const latest = { generatedAt: now.toISOString(), timezone, group: config.group ?? 'Traphouse', sources, players, valorant, lol, calendar, server, discord: previous.discord ?? null };
+  // Streamers (liste « streams » de players.json) : en direct ou non via l'API Twitch si les secrets existent.
+  const streams = await fetchStreams(config.streams, previous.streams, process.env.TWITCH_CLIENT_ID, process.env.TWITCH_CLIENT_SECRET, now)
+    .catch((e) => { console.log(`[Twitch] erreur : ${e.message}`); return previous.streams ?? null; });
+
+  const latest = { generatedAt: now.toISOString(), timezone, group: config.group ?? 'Traphouse', sources, players, valorant, lol, calendar, server, streams, discord: previous.discord ?? null };
+
+  // Alertes Discord (secret DISCORD_ALERTS_WEBHOOK_URL) : nouveaux matchs du feed et débuts de stream.
+  latest.alerts = await sendAlerts({
+    url: (process.env.DISCORD_ALERTS_WEBHOOK_URL ?? '').trim() || null,
+    previous: previous.alerts ?? null,
+    latest,
+    bundle,
+    siteUrl: process.env.PAGES_URL ? process.env.PAGES_URL.replace(/\/?$/, '/') : null,
+    mode: config.alerts === 'highlights' ? 'highlights' : 'all',
+    now,
+  }).catch((e) => { console.log(`[Alertes] erreur : ${e.message}`); return previous.alerts ?? null; });
 
   // Copie des avatars sur le site : le générateur d'images peut alors les dessiner dans un PNG
   // (les images d'un autre site sont bloquées dans un canvas).
@@ -585,6 +601,7 @@ async function main() {
     ...players.map((p) => p.avatar),
     ...(valorant?.players ?? []).map((p) => p.card),
     ...(lol?.players ?? []).map((p) => p.avatar),
+    ...(streams?.list ?? []).map((x) => x.avatar),
     server?.icon,
   ]);
   const series = updateSeries(prevSeries, dayKey(now, timezone), players);

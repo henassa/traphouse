@@ -278,6 +278,26 @@ await writeAll(OUT, {
         cs: Math.round(between(90, 280)), kp: Math.round(between(35, 80)), multi: r < 0.04 ? 'PENTAKILL' : r < 0.12 ? 'QUADRAKILL' : null, result: rand() < 0.52 ? 'W' : 'L', version: '15.24.1' };
     }).sort((a, b) => b.at.localeCompare(a.at));
   }
+  // Coéquipiers : un match détaillé apparaît aussi chez les autres membres présents dans le tableau des scores.
+  const bySteam = new Map(latest.players.map((p) => [p.steam64, p]));
+  for (const p of latest.players) {
+    for (const m of [...p.matches]) {
+      const d = m.leetifyId && details[m.leetifyId];
+      if (!d) continue;
+      for (const row of d.players) {
+        const mate = bySteam.get(row.steam64);
+        if (!mate || mate === p || mate.matches.some((x) => x.leetifyId === m.leetifyId)) continue;
+        mate.matches.push({ ...m, id: m.id, rating: row.rating, rank: m.source === 'premier' && mate.leetify?.premier ? mate.leetify.premier : m.rank });
+        mate.matches.sort((a, b) => b.at.localeCompare(a.at));
+      }
+    }
+  }
+  latest.streams = { generatedAt: latest.generatedAt, checked: true, list: [
+    { login: 'kevin_cs', name: 'Kevin', url: 'https://www.twitch.tv/kevin_cs', live: true, title: 'Grind FACEIT lvl 10 avec la team', game: 'Counter-Strike', viewers: 48, avatar: null },
+    { login: 'sarahvalo', name: 'Sarah', url: 'https://www.twitch.tv/sarahvalo', live: true, title: 'Ranked Valo, objectif Ascendant', game: 'VALORANT', viewers: 17, avatar: null },
+    { login: 'maxlol', name: 'Max', url: 'https://www.twitch.tv/maxlol', live: false, avatar: null },
+    { login: 'rayan', name: 'Rayan', url: 'https://www.twitch.tv/rayan', live: false, avatar: null },
+  ] };
   latest.server = { name: 'TRAPHOUSE', icon: null, members: 412, online: 87, url: 'https://discord.com/invite/trvphouse', updatedAt: latest.generatedAt };
   await writeFile(`${OUT}/latest.json`, JSON.stringify(latest) + '\n');
 }

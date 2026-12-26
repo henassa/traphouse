@@ -20,64 +20,93 @@ function avatarImg(p, url, size) {
   return `<span class="avatar" style="${style};font-size:${Math.round(size * 0.4)}px">${esc(initials)}</span>`;
 }
 
-// Même ordre que le site et le message Discord : ELO FACEIT, rang Valorant, rang Solo/Duo.
+const two = (v) => v.toFixed(2).replace('.', ',');
+const signed2 = (v) => `${v > 0 ? '+' : ''}${two(v)}`;
+const lolScore = (q) => (q ? LOL_TIERS.indexOf(q.tier) * 400 + (LOL_DIVS[q.division] ?? 0) * 100 + (q.lp ?? 0) : null);
+const lolName = (q) => { const t = cap(q.tier); return LOL_TIERS.indexOf(q.tier) >= 7 ? t : `${t} ${q.division ?? ''}`.trim(); };
+const lolRank = (q) => `<span class="c-rank"><img class="rank-img" src="img/lol/${q.tier}.png" alt="" style="height:24px;width:auto"><b style="color:${LOL_COLORS[q.tier]}">${lolName(q)}</b></span>`;
+const valRank = (p, base) => `<span class="c-rank"><img class="rank-img" src="${base}valorant-tiers/${p.mmr.tier}.png" alt="" width="24" height="24" data-remote="https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/${p.mmr.tier}/largeicon.png" onerror="if(this.dataset.remote){this.src=this.dataset.remote;this.dataset.remote=''}else{this.remove()}"><b style="color:${valColor(p.mmr.tier)}">${esc(p.mmr.tierName ?? '')}</b></span>`;
+const ratio = (v, good = 1) => `<b class="${v >= good ? 'up' : 'down'}">${two(v)}</b>`;
+const pct = (v) => `<b class="${v >= 50 ? 'up' : 'down'}">${v} %</b>`;
+
+// Chaque jeu : colonne principale (le rang), colonne secondaire par défaut, et les colonnes de tri possibles.
+// Trier sur une autre colonne l'affiche à la place de la colonne secondaire.
 export const CARD_GAMES = [
   {
     key: 'cs', title: 'CS2',
     players: (d) => (d.players ?? []).map((p) => ({ ...p, pic: p.avatar })),
-    score: (p) => (p.faceit?.level && p.faceit?.elo ? p.faceit.elo : null),
-    cells: (p) => `<td class="c-main"><span class="c-rank">${faceitBadge(p.faceit.level, 22)}<b>${fmt(p.faceit.elo)}</b></span></td>
-      <td class="c-side">${p.leetify?.premier ? premierBadge(p.leetify.premier, premierColor(p.leetify.premier)) : '<span class="muted">—</span>'}</td>`,
-    head: '<th>FACEIT</th><th>Premier</th>',
+    main: { label: 'FACEIT', cell: (p) => (p.faceit?.level && p.faceit?.elo ? `<span class="c-rank">${faceitBadge(p.faceit.level, 22)}<b>${fmt(p.faceit.elo)}</b></span>` : '<span class="muted">—</span>') },
+    side: 'premier',
+    sorts: {
+      elo: { label: 'ELO FACEIT', value: (p) => (p.faceit?.level && p.faceit?.elo ? p.faceit.elo : null) },
+      premier: { label: 'Premier', value: (p) => p.leetify?.premier ?? null, cell: (p, v) => premierBadge(v, premierColor(v)) },
+      frating: { label: 'FACEIT Rating', head: 'F. Rating', value: (p) => (typeof p.faceit?.rating === 'number' ? p.faceit.rating : null), cell: (p, v) => ratio(v) },
+      leetify: { label: 'Rating Leetify', head: 'Leetify', value: (p) => (typeof p.leetify?.leetify === 'number' ? p.leetify.leetify : null), cell: (p, v) => `<b class="${v >= 0 ? 'up' : 'down'}">${signed2(v)}</b>` },
+      kd: { label: 'K/D', value: (p) => p.perf?.all?.kd ?? null, cell: (p, v) => ratio(v) },
+      avg: { label: 'L. Rating (moyenne des matchs)', head: 'L. Rating', value: (p) => (typeof p.leetify?.avgRating === 'number' ? (Math.abs(p.leetify.avgRating) <= 1 ? p.leetify.avgRating * 100 : p.leetify.avgRating) : null), cell: (p, v) => `<b class="${v >= 0 ? 'up' : 'down'}">${signed2(v)}</b>` },
+    },
   },
   {
     key: 'valorant', title: 'Valorant',
     players: (d) => (d.valorant?.players ?? []).map((p) => ({ ...p, pic: p.card })),
-    score: (p) => (p.mmr?.tier ? p.mmr.elo ?? p.mmr.tier * 100 + (p.mmr.rr ?? 0) : null),
-    cells: (p, base) => `<td class="c-main"><span class="c-rank"><img class="rank-img" src="${base}valorant-tiers/${p.mmr.tier}.png" alt="" width="24" height="24" onerror="this.remove()"><b style="color:${valColor(p.mmr.tier)}">${esc(p.mmr.tierName ?? '')}</b></span></td>
-      <td class="c-side"><b>${p.mmr.rr ?? 0}</b> <span class="muted">RR</span></td>`,
-    head: '<th>Rang</th><th>RR</th>',
+    main: { label: 'Rang', cell: (p, base) => (p.mmr?.tier ? valRank(p, base) : '<span class="muted">—</span>') },
+    side: 'rr',
+    sorts: {
+      elo: { label: 'Rang', value: (p) => (p.mmr?.tier ? p.mmr.elo ?? p.mmr.tier * 100 + (p.mmr.rr ?? 0) : null) },
+      rr: { label: 'RR', value: (p) => (p.mmr?.tier ? p.mmr.rr ?? 0 : null), cell: (p, v) => `<b>${v}</b> <span class="muted">RR</span>`, sortable: false },
+      kd: { label: 'K/D', value: (p) => p.stats?.kd ?? null, cell: (p, v) => ratio(v) },
+      winrate: { label: 'Victoires', head: 'Vict.', value: (p) => p.stats?.winrate ?? null, cell: (p, v) => pct(v) },
+    },
   },
   {
     key: 'lol', title: 'League of Legends',
     players: (d) => (d.lol?.players ?? []).map((p) => ({ ...p, pic: p.avatar })),
-    score: (p) => (p.solo ? LOL_TIERS.indexOf(p.solo.tier) * 400 + (LOL_DIVS[p.solo.division] ?? 0) * 100 + (p.solo.lp ?? 0) : null),
-    cells: (p) => {
-      const t = cap(p.solo.tier);
-      const name = LOL_TIERS.indexOf(p.solo.tier) >= 7 ? t : `${t} ${p.solo.division ?? ''}`.trim();
-      return `<td class="c-main"><span class="c-rank"><img class="rank-img" src="img/lol/${p.solo.tier}.png" alt="" style="height:24px;width:auto"><b style="color:${LOL_COLORS[p.solo.tier]}">${name}</b></span></td>
-        <td class="c-side"><b>${p.solo.lp}</b> <span class="muted">LP</span></td>`;
+    main: { label: 'Solo/Duo', cell: (p) => (p.solo ? lolRank(p.solo) : '<span class="muted">—</span>') },
+    side: 'lp',
+    sorts: {
+      solo: { label: 'Solo/Duo', value: (p) => lolScore(p.solo) },
+      lp: { label: 'LP', value: (p) => (p.solo ? p.solo.lp : null), cell: (p, v) => `<b>${v}</b> <span class="muted">LP</span>`, sortable: false },
+      flex: { label: 'Flex', value: (p) => lolScore(p.flex), cell: (p) => `<span class="text-[12px]">${lolName(p.flex)}</span>` },
+      winrate: { label: 'Victoires Solo/Duo', head: 'Vict.', value: (p) => (p.solo && p.solo.wins + p.solo.losses ? Math.round((p.solo.wins / (p.solo.wins + p.solo.losses)) * 100) : null), cell: (p, v) => pct(v) },
     },
-    head: '<th>Solo/Duo</th><th>LP</th>',
   },
 ];
 
-function table(game, data, { top, arrows, base }) {
+const defaultSort = (g) => Object.keys(g.sorts)[0];
+
+function table(game, data, { top, arrows, base, sort }) {
+  const key = game.sorts[sort] && game.sorts[sort].sortable !== false ? sort : defaultSort(game);
+  const metric = game.sorts[key];
+  const sideKey = key === defaultSort(game) ? game.side : key;
+  const side = game.sorts[sideKey];
   const rows = game.players(data)
-    .map((p) => ({ p, score: game.score(p) }))
+    .map((p) => ({ p, score: metric.value(p) }))
     .filter((x) => x.score != null)
     .sort((a, b) => b.score - a.score);
   if (!rows.length) return '';
-  const before = arrows ? data.discord?.positions?.[game.key] : null;
+  // Les flèches comparent aux places du classement par défaut : seulement sans tri personnalisé.
+  const before = arrows && key === defaultSort(game) ? data.discord?.positions?.[game.key] : null;
   const hasBefore = before && Object.keys(before).length;
   const body = rows.slice(0, top).map(({ p }, i) => {
     const pos = i + 1;
     const was = before?.[p.id];
     const move = !hasBefore ? '' : was == null ? '<span class="accent">NEW</span>' : was > pos ? `<span class="up">▲${was - pos}</span>` : was < pos ? `<span class="down">▼${pos - was}</span>` : '';
+    const sv = side.value(p);
     return `<tr>
       <td class="c-pos ${pos <= 3 ? 'accent' : 'muted'}">${pos}</td>
       <td class="c-who"><span class="who-in">${avatarImg(p, localImg(data, base, p.pic), 26)}<span class="truncate">${esc(p.name)}</span></span></td>
-      ${game.cells(p, base)}
+      <td class="c-main">${game.main.cell(p, base)}</td>
+      <td class="c-side">${sv == null ? '<span class="muted">—</span>' : side.cell(p, sv)}</td>
       <td class="c-move">${move}</td>
     </tr>`;
   }).join('');
   return `<section class="window card-win" name="${esc(game.title)}">
     <div class="sunken"><table class="card-table">
-      <colgroup><col style="width:26px"><col><col style="width:128px"><col style="width:70px"><col style="width:32px"></colgroup>
-      <thead><tr><th>#</th><th class="c-who">Joueur</th>${game.head}<th></th></tr></thead>
+      <colgroup><col style="width:30px"><col><col style="width:128px"><col style="width:${key === 'flex' ? 92 : 74}px"><col style="width:32px"></colgroup>
+      <thead><tr><th>#</th><th class="c-who">Joueur</th><th>${game.main.label}</th><th class="${key !== defaultSort(game) ? 'accent' : ''}">${side.head ?? side.label}</th><th></th></tr></thead>
       <tbody>${body}</tbody>
     </table></div>
-    <p class="card-count muted">${rows.length} joueurs classés</p>
+    <p class="card-count muted">${key !== defaultSort(game) ? `Trié par ${metric.label} · ` : ''}${rows.length} joueurs classés</p>
   </section>`;
 }
 
@@ -89,12 +118,13 @@ export function defaultSubtitle(data, now = new Date()) {
   return hour >= 19 && hour < 22 ? `Classement du soir · ${date}` : `Classement · ${date}, ${time}`;
 }
 
-// opts : games (clés), top, arrows, layout ('wide' | 'tall'), title, subtitle, base (dossier des données)
+// opts : games (clés), top, arrows, layout ('wide' | 'tall'), title, subtitle, base (dossier des données),
+// sort ({ cs: 'kd', … } : colonne de tri par jeu)
 export function renderCard(data, opts = {}) {
-  const { games = ['cs', 'valorant', 'lol'], top = 10, arrows = true, layout = 'wide', base = 'data/' } = opts;
+  const { games = ['cs', 'valorant', 'lol'], top = 10, arrows = true, layout = 'wide', base = 'data/', sort = {} } = opts;
   const title = opts.title || 'TRAPHOUSE';
   const subtitle = opts.subtitle || defaultSubtitle(data);
-  const tables = CARD_GAMES.filter((g) => games.includes(g.key)).map((g) => table(g, data, { top, arrows, base })).filter(Boolean);
+  const tables = CARD_GAMES.filter((g) => games.includes(g.key)).map((g) => table(g, data, { top, arrows, base, sort: sort[g.key] })).filter(Boolean);
   const cols = layout === 'tall' ? 1 : Math.max(1, tables.length);
   return `<div class="card-root ${layout === 'tall' ? 'tall' : 'wide'}" style="--cols:${cols}">
     <header class="card-head">
@@ -105,4 +135,8 @@ export function renderCard(data, opts = {}) {
   </div>`;
 }
 
-export const waitImages = (root) => Promise.all([...root.querySelectorAll('img')].map((img) => (img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; }))));
+// Attend le chargement des images sans écraser leur propre onerror (repli sur une autre source).
+export const waitImages = (root) => Promise.all([...root.querySelectorAll('img')].map((img) => (img.complete ? null : new Promise((r) => {
+  img.addEventListener('load', r, { once: true });
+  img.addEventListener('error', () => setTimeout(r, 1500), { once: true });
+}))));

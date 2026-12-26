@@ -4,6 +4,14 @@
   "calendar": {
   "teams": ["https://www.faceit.com/en/teams/950cac63-5158-49a2-8eca-9f208d0c2d48"]
 },
+"streams": [
+  { "url": "https://www.twitch.tv/Hezus", "name": "Hezus" },
+  { "url": "https://www.twitch.tv/kassimegg", "name": "Kassime" },
+  { "url": "https://www.twitch.tv/3273696191783", "name": "Nautilus" },
+  { "url": "https://www.twitch.tv/davyy_y", "name": "Davy" },
+  { "url": "https://www.twitch.tv/katkame", "name": "Katkame" },
+  { "url": "https://www.twitch.tv/henassa", "name": "Didou" }
+],
   "players": [
     { "steam64": "76561198329257038", "name": "xeno" },
     { "steam64": "76561199010607370", "name": "Xafi" },
@@ -15,7 +23,7 @@
     { "steam64": "76561198016931975", "name": "Stannah" },
     { "steam64": "76561198123379225", "name": "Slyrik" },
     { "steam64": "76561199557339456", "name": "Shyz" },
-    { "steam64": "76561198025946650", "name": "sayga" },
+    { "steam64": "76561198025946650", "name": "Maxine" },
     { "steam64": "76561199090147744", "name": "sacha" },
     { "steam64": "76561198369128117", "name": "S1rDaeWen" },
     { "steam64": "76561198142689403", "name": "ruaeg" },
