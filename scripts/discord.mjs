@@ -1,5 +1,6 @@
-// Classement sur Discord : chaque nuit à minuit (premier passage de la journée), un message avec le top 10
-// de chaque jeu. Les flèches montrent qui a bougé depuis le message de la veille.
+// Classement sur Discord : chaque jour à 20:00 pile, un message avec le top 10 de chaque jeu.
+// L'envoi est fait par scripts/discord-post.mjs (workflow « Classement Discord », déclenché à 20:00 par cron-job.org).
+// Les flèches montrent qui a bougé depuis le message précédent.
 
 const LOL_TIERS = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
 const LOL_DIVS = { IV: 0, III: 1, II: 2, I: 3 };
@@ -49,7 +50,7 @@ function ladder(game, latest) {
 const MEDALS = ['🥇', '🥈', '🥉'];
 
 // Places de chacun, gardées avec le site pour calculer les flèches le lendemain.
-function positions(latest) {
+export function positions(latest) {
   return Object.fromEntries(GAMES.map((g) => [g.key, Object.fromEntries(ladder(g, latest).map((x) => [x.p.id, x.pos]))]));
 }
 
@@ -77,41 +78,85 @@ export function ladderEmbeds(before, latest, siteUrl, label) {
   return embeds;
 }
 
-// Poste le classement au premier passage d'une nouvelle journée (heure de Zurich par défaut).
-// Renvoie l'état à publier avec le site : jour du dernier message et places de chacun.
-export async function postLadder(url, state, latest, siteUrl, timezone = 'Europe/Zurich', now = new Date()) {
-  const today = dayOf(now, timezone);
-  if (!url) return state ?? null;
-  // Tout premier passage : on note la journée sans poster, le premier message part à minuit.
-  if (!state?.day) {
-    console.log('[Discord] premier passage : classement mémorisé, premier message à minuit');
-    return { day: today, positions: positions(latest) };
-  }
-  if (state.day === today) return state;
+// Le classement est posté chaque jour à 20:00. Au premier passage horaire après 20:00, on garde
+// les places du classement publié juste avant, celui que le message vient d'afficher.
+// Les flèches du message du lendemain comparent à ces places, 24 h plus tôt.
+const slotOf = (date, tz) => dayOf(new Date(date.getTime() - 20 * 3600e3), tz);
 
-  const yesterday = new Date(now.getTime() - 864e5);
-  const label = new Intl.DateTimeFormat('fr-FR', { timeZone: timezone, weekday: 'long', day: 'numeric', month: 'long' }).format(yesterday);
-  const embeds = ladderEmbeds(state.positions, latest, siteUrl);
-  if (!embeds.length) return { ...state, day: today };
+export function trackDay(state, previous, latest, timezone = 'Europe/Zurich', now = new Date()) {
+  const slot = slotOf(now, timezone);
+  if (!state?.day) return { day: slot, positions: positions(latest) };
+  if (state.day === slot) return state;
+  return { day: slot, positions: positions(previous?.players ? previous : latest) };
+}
+
+// Titre du message : « classement du soir » à l'heure prévue, sinon la date et l'heure (lancement à la main).
+export function postTitle(timezone = 'Europe/Zurich', now = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', hourCycle: 'h23' }).format(now));
+  const date = new Intl.DateTimeFormat('fr-FR', { timeZone: timezone, weekday: 'long', day: 'numeric', month: 'long' }).format(now);
+  if (hour >= 19 && hour < 22) return `classement du soir, ${date}`;
+  const time = new Intl.DateTimeFormat('fr-FR', { timeZone: timezone, hour: '2-digit', minute: '2-digit' }).format(now);
+  return `${date}, ${time}`;
+}
+
+// Poste le classement en texte (secours si l'image échoue). Flèches : places gardées par trackDay.
+export async function postDaily(url, latest, siteUrl, timezone = 'Europe/Zurich', now = new Date()) {
+  const label = postTitle(timezone, now);
+  const embeds = ladderEmbeds(latest.discord?.positions, latest, siteUrl);
+  if (!embeds.length) {
+    console.log('[Discord] classement vide, rien à poster');
+    return true;
+  }
   const body = {
     username: 'TRAPHOUSE',
     avatar_url: siteUrl ? `${siteUrl}icon-180.png` : undefined,
-    content: `**Classement TRAPHOUSE — fin de journée du ${label}**`,
+    content: `**TRAPHOUSE — ${label}**`,
     embeds,
     allowed_mentions: { parse: [] },
   };
-  try {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!res.ok) {
-      // On réessaiera au passage suivant.
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.ok) {
+        console.log('[Discord] classement du jour posté');
+        return true;
+      }
       console.log(`[Discord] envoi refusé : HTTP ${res.status}`);
-      return state;
+      if (res.status !== 429 && res.status < 500) return false;
+    } catch (e) {
+      console.log(`[Discord] envoi impossible : ${e.message}`);
     }
-    console.log('[Discord] classement du jour posté');
-    return { day: today, positions: positions(latest) };
-  } catch (e) {
-    // Un webhook en panne ne doit jamais empêcher la mise à jour du site.
-    console.log(`[Discord] envoi impossible : ${e.message}`);
-    return state;
+    await new Promise((r) => setTimeout(r, 5000 * attempt));
   }
+  return false;
+}
+
+// Poste l'image du classement (capture de card.html). Renvoie false si Discord refuse, pour retomber sur le texte.
+export async function postImage(url, png, siteUrl, timezone = 'Europe/Zurich', now = new Date()) {
+  const label = postTitle(timezone, now);
+  const payload = {
+    username: 'TRAPHOUSE',
+    avatar_url: siteUrl ? `${siteUrl}icon-180.png` : undefined,
+    content: `**TRAPHOUSE — ${label}**${siteUrl ? `\n<${siteUrl}>` : ''}`,
+    attachments: [{ id: 0, filename: 'traphouse.png' }],
+    allowed_mentions: { parse: [] },
+  };
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const form = new FormData();
+    form.append('payload_json', JSON.stringify(payload));
+    form.append('files[0]', new Blob([png], { type: 'image/png' }), 'traphouse.png');
+    try {
+      const res = await fetch(url, { method: 'POST', body: form });
+      if (res.ok) {
+        console.log('[Discord] image du classement postée');
+        return true;
+      }
+      console.log(`[Discord] image refusée : HTTP ${res.status}`);
+      if (res.status !== 429 && res.status < 500) return false;
+    } catch (e) {
+      console.log(`[Discord] envoi impossible : ${e.message}`);
+    }
+    await new Promise((r) => setTimeout(r, 5000 * attempt));
+  }
+  return false;
 }

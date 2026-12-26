@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { addDays, dayKey, mergeMatches, perfOf, readJson, snapshotOf } from './lib/store.mjs';
 import { downloadTiers, fetchValorant } from './valorant.mjs';
 import { fetchLol } from './lol.mjs';
-import { postLadder } from './discord.mjs';
+import { trackDay } from './discord.mjs';
+import { buildCalendar } from './calendar.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const DATA = join(ROOT, 'data');
@@ -62,9 +63,11 @@ async function fetchFaceit(player) {
     : `game=cs2&game_player_id=${player.steam64}`;
 
   const profile = await getJson(`${base}/players?${query}`, { headers: auth, gap: 250 });
-  const cs2 = profile?.games?.cs2;
-  // CS2 ajouté sur FACEIT mais jamais joué en classé : pas de niveau, ELO par défaut (0 ou 1000). On l'ignore.
-  if (!cs2 || !cs2.skill_level || !cs2.faceit_elo) return { profile: null, matches: [] };
+  if (!profile?.player_id) return { profile: null, matches: [] };
+  const cs2 = profile.games?.cs2;
+  // Compte FACEIT sans niveau CS2 (jamais classé, ou en placement après un reset de saison) :
+  // affiché « Non classé », et son ELO par défaut (0 ou 1000) n'est pas pris en compte.
+  const unranked = !cs2 || !cs2.skill_level || !cs2.faceit_elo;
 
   const from = Math.floor(Date.now() / 1000) - 35 * 86400;
   const history = await getJson(
@@ -87,13 +90,24 @@ async function fetchFaceit(player) {
       };
     });
 
+  // Compétitions par équipe (ESEA, championnats) jouées récemment : servent au calendrier.
+  const competitions = (history?.items ?? [])
+    .filter((m) => m.competition_type === 'championship' && m.competition_id)
+    .map((m) => {
+      const team = Object.values(m.teams ?? {}).find((t) => t.players?.some((p) => p.player_id === profile.player_id));
+      return { id: m.competition_id, name: m.competition_name ?? null, teamId: team?.team_id ?? null, at: m.finished_at ? new Date(m.finished_at * 1000).toISOString() : null };
+    })
+    .filter((c) => c.teamId);
+
   return {
+    competitions,
     profile: {
       playerId: profile.player_id,
       nickname: profile.nickname,
       avatar: profile.avatar || null,
-      elo: cs2.faceit_elo ?? null,
-      level: cs2.skill_level ?? null,
+      elo: unranked ? null : cs2.faceit_elo,
+      level: unranked ? null : cs2.skill_level,
+      unranked,
       url: `https://www.faceit.com/fr/players/${profile.nickname}`,
     },
     matches,
@@ -393,6 +407,7 @@ async function main() {
   }
 
   const players = [];
+  const competitions = [];
   // Une entrée peut être juste un Steam ID ("7656…") ou un objet { steam64, name?, faceit? }.
   const entries = config.players.map((e) => (typeof e === 'string' || typeof e === 'number' ? { steam64: String(e) } : e));
 
@@ -411,6 +426,7 @@ async function main() {
         const r = await fetchFaceit({ ...cfg, steam64: id });
         faceit = r.profile && { ...r.profile, updatedAt: now.toISOString() };
         faceitMatches = r.matches;
+        competitions.push(...(r.competitions ?? []));
         sources.faceit.ok++;
       } catch (e) {
         sources.faceit.failed++;
@@ -507,7 +523,16 @@ async function main() {
     console.log('[LoL] pas de secret RIOT_API_KEY : tableau League of Legends non mis à jour');
   }
 
-  const latest = { generatedAt: now.toISOString(), timezone, group: config.group ?? 'Traphouse', sources, players, valorant, lol, discord: previous.discord ?? null };
+  // Calendrier : praccs (secret PRACC_ICS_URL, lien .ics de pracc.com), ligues FACEIT et événements de players.json.
+  const praccUrls = (process.env.PRACC_ICS_URL ?? '').split(/[\s,]+/).filter((u) => /^https?:\/\//.test(u));
+  let calendar = previous.calendar ?? null;
+  try {
+    calendar = await buildCalendar({ config, previous: previous.calendar, faceitKey: FACEIT_KEY, praccUrls, competitions, getJson, now, timezone });
+  } catch (e) {
+    console.log(`[Calendrier] erreur : ${e.message}`);
+  }
+
+  const latest = { generatedAt: now.toISOString(), timezone, group: config.group ?? 'Traphouse', sources, players, valorant, lol, calendar, discord: previous.discord ?? null };
   const series = updateSeries(prevSeries, dayKey(now, timezone), players);
 
   // Écrit dans data/, qui n'est pas suivi par git : le workflow publie ces fichiers avec le site.
@@ -516,10 +541,8 @@ async function main() {
   await writeFile(join(DATA, 'series.json'), JSON.stringify(series));
   await writeFile(join(DATA, 'matches.json'), JSON.stringify(bundle));
 
-  // Webhook Discord (secret DISCORD_WEBHOOK_URL, facultatif) : le top 10 de chaque jeu, posté chaque nuit à minuit.
-  // L'état (jour du dernier message, places de la veille) est publié avec le site pour le passage suivant.
-  const site = process.env.PAGES_URL ? process.env.PAGES_URL.replace(/\/?$/, '/') : null;
-  const discord = await postLadder((process.env.DISCORD_WEBHOOK_URL ?? '').trim() || null, previous.discord, latest, site, timezone, now);
+  // Classement Discord de 20:00 : on garde ici les places du message de la veille pour les flèches (voir discord.mjs).
+  const discord = trackDay(previous.discord?.day ? previous.discord : null, previous, latest, timezone, now);
   if (discord !== latest.discord) {
     latest.discord = discord;
     await writeFile(join(DATA, 'latest.json'), JSON.stringify(latest));

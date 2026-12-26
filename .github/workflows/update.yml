@@ -44,6 +44,7 @@ jobs:
           HENRIK_API_KEY: ${{ secrets.HENRIK_API_KEY }}
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          PRACC_ICS_URL: ${{ secrets.PRACC_ICS_URL }}
         run: node scripts/fetch.mjs
 
       - run: npm run build

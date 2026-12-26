@@ -1,6 +1,7 @@
 // Génère demo/ avec 25 joueurs fictifs et 45 jours d'historique, au même format que fetch.mjs.
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { addDays, dayKey, mergeMatches, perfOf, snapshotOf, writeAll } from './lib/store.mjs';
+import { positions } from './discord.mjs';
 
 const OUT = new URL('../demo', import.meta.url).pathname;
 const TZ = 'Europe/Zurich';
@@ -29,6 +30,7 @@ const players = NAMES.map((name, i) => {
     skill,
     activity: i === 7 ? 0.98 : between(0.25, 0.85),
     hasFaceit: ![3, 11, 19].includes(i),
+    unrankedFaceit: [3, 19].includes(i),
     hasLeetify: i !== 22,
     privateLeetify: i === 15,
     elo: Math.round(1250 + skill * 650 + between(-120, 120)),
@@ -98,7 +100,9 @@ function toLatest(p) {
     steamName: null,
     faceit: p.hasFaceit
       ? { playerId: `demo-${p.steam64}`, nickname: p.name.normalize('NFD').replace(/\W/g, '') + 'CS', avatar: null, elo: p.elo, level: levelOf(p.elo), url: null, updatedAt: now.toISOString() }
-      : null,
+      : p.unrankedFaceit
+        ? { playerId: `demo-${p.steam64}`, nickname: p.name.normalize('NFD').replace(/\W/g, '') + 'CS', avatar: null, elo: null, level: null, unranked: true, url: null, updatedAt: now.toISOString() }
+        : null,
     leetify: p.hasLeetify
       ? {
           name: p.name,
@@ -207,6 +211,21 @@ const lol = {
   }),
 };
 
+// Calendrier de démonstration : un match en cours, des praccs, un match ESEA et un ajout manuel.
+const at = (h) => new Date(Math.round((now.getTime() + h * 3600e3) / 900e3) * 900e3).toISOString();
+const calendar = {
+  generatedAt: new Date(now.getTime() - 14 * 60e3).toISOString(),
+  competitions: [],
+  errors: [],
+  events: [
+    { id: 'demo:1', source: 'pracc', game: 'cs2', team: 'TRAPHOUSE', title: 'TRAPHOUSE vs Nightfall', start: at(-0.5), end: at(1.5), details: 'Mirage, Inferno · serveur FACEIT', url: 'https://pracc.com' },
+    { id: 'demo:2', source: 'pracc', game: 'cs2', team: 'TRAPHOUSE', title: 'TRAPHOUSE vs Kraken Esports', start: at(4), end: at(6), details: 'Ancient, Nuke', url: 'https://pracc.com' },
+    { id: 'demo:3', source: 'esea', game: 'cs2', team: 'TRAPHOUSE', title: 'TRAPHOUSE vs Delta Five', start: at(28), end: null, details: 'ESEA Season 60: Open Division - Europe', url: 'https://www.faceit.com' },
+    { id: 'demo:4', source: 'manual', game: 'valorant', team: null, title: 'Pracc Valorant vs Ember', start: at(50), end: null, details: 'Ascent / Lotus', url: null },
+    { id: 'demo:5', source: 'pracc', game: 'cs2', team: 'TRAPHOUSE', title: 'TRAPHOUSE vs Polar', start: at(52), end: at(54), details: 'Dust2, Train', url: 'https://pracc.com' },
+  ],
+};
+
 await writeAll(OUT, {
   generatedAt: new Date(now.getTime() - 14 * 60e3).toISOString(),
   timezone: TZ,
@@ -215,7 +234,19 @@ await writeAll(OUT, {
   players: players.map(toLatest),
   valorant,
   lol,
+  calendar,
 }, { now });
+
+// Places « de la veille » pour les flèches de l'image Discord : le classement du jour, un peu mélangé.
+{
+  const latest = JSON.parse(await (await import('node:fs/promises')).readFile(`${OUT}/latest.json`, 'utf8'));
+  const yesterday = structuredClone(latest);
+  for (const p of yesterday.players) if (p.faceit?.elo) p.faceit.elo += Math.round(between(-90, 90));
+  for (const p of yesterday.valorant.players) if (p.mmr?.elo) p.mmr.elo += Math.round(between(-60, 60));
+  for (const p of yesterday.lol.players) if (p.solo) p.solo.lp = Math.max(0, p.solo.lp + Math.round(between(-40, 40)));
+  latest.discord = { day: dayKey(now, TZ), positions: positions(yesterday) };
+  await writeFile(`${OUT}/latest.json`, JSON.stringify(latest) + '\n');
+}
 
 await writeFile(`${OUT}/matches.json`, JSON.stringify(details) + '\n');
 console.log(`demo/ : ${players.length} joueurs, ${DAYS} jours, ${Object.keys(details).length} matchs détaillés`);

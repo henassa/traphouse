@@ -156,4 +156,55 @@
   /* Pas d'animation : on affiche ou on masque, comme l'ancien client Steam. */
   .fold { display: none; }
   .fold.open { display: block; }
+
+  /* Onglets de jeu sous les onglets de page : pas collants, plus discrets. */
+  nav.tabs.sub { position: static; box-shadow: none; }
+  nav.tabs.sub li a { padding: 6px 4px; font-size: 13px; }
+
+  /* Calendrier et feed : lignes de tableau comme le classement, en plus serré. */
+  .cal-day { margin: 10px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--accent); }
+  .cal-day:first-child { margin-top: 0; }
+  table.cal, table.feed { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.cal { table-layout: fixed; }
+  .cal-tags-in { display: none; }
+  @media (max-width: 520px) {
+    table.cal td.cal-tags { display: none; }
+    .cal-tags-in { display: block; margin-bottom: 3px; }
+    .cal-tags-in .tag { font-size: 11px; }
+  }
+  table.cal td, table.feed td { padding: 8px 8px; vertical-align: middle; border-bottom: 1px solid var(--shade-dark); }
+  table.cal tr:last-child td, table.feed tr:last-child td { border-bottom: 0; }
+  .cal-time { width: 70px; text-align: center; white-space: nowrap; }
+  .cal-tags { width: 150px; white-space: nowrap; }
+  .cal-link { width: 64px; text-align: right; white-space: nowrap; }
+  .live { font-size: 10px; font-weight: bold; color: var(--down); letter-spacing: 0.5px; }
+  table.feed { min-width: 560px; }
+  .feed-who { width: 170px; }
+  .feed-who .who-in { display: flex; align-items: center; gap: 8px; }
+  .feed-match { width: 150px; }
+  .feed-stats { width: 130px; text-align: center; white-space: nowrap; }
+  .feed-hl { white-space: nowrap; }
+  .feed-hl .tag { font-size: 11px; margin-right: 2px; }
+  .feed-toggle { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; }
+  .premier.small { height: 18px; vertical-align: middle; }
+  .premier.small b { font-size: 10px; }
+
+  /* Image du classement pour Discord (card.html) : largeur fixe, capturée par le workflow. */
+  body.card-page { margin: 0; padding: 0; }
+  main#card { width: 1240px; max-width: none; margin: 0; padding: 18px; box-sizing: border-box; }
+  .card-head { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
+  .card-head h1 { margin: 0; font-size: 22px; letter-spacing: 3px; }
+  .card-head p { margin: 2px 0 0; font-size: 13px; }
+  .card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .card-win { margin: 0 !important; width: auto !important; min-width: 0 !important; max-width: none !important; }
+  table.card-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+  table.card-table th { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; padding: 6px 4px; color: var(--shade-light); text-align: center; }
+  table.card-table td { height: 36px; padding: 0 4px; text-align: center; white-space: nowrap; }
+  table.card-table .c-who { text-align: left; overflow: hidden; }
+  table.card-table .c-who .who-in { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  table.card-table .c-who .truncate { overflow: hidden; text-overflow: ellipsis; }
+  table.card-table .c-pos { font-weight: bold; }
+  table.card-table .c-move { font-size: 11px; font-weight: bold; }
+  .c-rank { display: inline-flex; align-items: center; gap: 5px; }
+  .card-count { margin: 6px 0 0; font-size: 11px; text-align: right; }
 }

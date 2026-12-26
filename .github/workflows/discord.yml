@@ -1,0 +1,27 @@
+name: Classement Discord
+
+# Déclenché chaque jour à 20:00 pile (heure de Zurich) par cron-job.org. Pas d'appel aux API de jeux : on capture
+# la page card.html du site avec le Chrome déjà installé sur le runner, puis on poste l'image.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Outil de capture
+        run: npm install --no-save --no-package-lock playwright-core
+      - name: Poster le classement
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: node scripts/discord-post.mjs

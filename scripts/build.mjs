@@ -31,6 +31,7 @@ await cp('vendor/vgui/LICENSE', `${out}/vgui/LICENSE`);
 execFileSync('npx', ['@tailwindcss/cli', '-i', 'src/styles.css', '-o', `${out}/app.css`, '--minify'], { stdio: 'inherit' });
 
 await cp('src/index.html', `${out}/index.html`);
+await cp('src/card.html', `${out}/card.html`);
 await cp('src/js', `${out}/js`, { recursive: true });
 for (const f of ['icon-32.png', 'icon-64.png', 'icon-180.png']) await cp(`src/${f}`, `${out}/${f}`);
 await cp('src/img', `${out}/img`, { recursive: true });
@@ -39,4 +40,6 @@ const ranks = (await readdir('src/img/ranks')).filter((f) => /^(premier-[1-7]|mm
 await writeFile(`${out}/img/ranks/index.json`, JSON.stringify(ranks));
 // data/ n'existe que pendant le workflow (créé par fetch.mjs).
 if (existsSync('data')) await cp('data', `${out}/data`, { recursive: true });
-await cp('demo', `${out}/demo`, { recursive: true });
+// Données de démonstration (?demo) : régénérées à chaque build, rien à stocker dans le dépôt.
+execFileSync(process.execPath, ['scripts/demo.mjs'], { stdio: 'inherit' });
+await cp('demo', `${out}/demo`, { recursive: true, filter: (f) => !f.includes('history') });
