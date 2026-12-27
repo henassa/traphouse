@@ -612,7 +612,7 @@ async function main() {
 
   // Archive compacte des matchs Counter-Strike 2 (220 jours) : stats par période et par mode dans le
   // générateur d'images (30 jours, saison FACEIT, saison Premier…) et classement des stacks.
-  const archive = buildArchive(prevArchive, players, bundle, now);
+  const archive = buildArchive(prevArchive, players, bundle, now, valorant, lol);
   latest.seasons = { faceit: FACEIT_SEASON ? FACEIT_SEASON.toISOString().slice(0, 10) : null, premier: PREMIER_SEASON };
 
   // Alertes Discord (secret DISCORD_ALERTS_WEBHOOK_URL) : nouveaux matchs du feed et débuts de stream.
@@ -627,9 +627,11 @@ async function main() {
   }).catch((e) => { console.log(`[Alertes] erreur : ${e.message}`); return previous.alerts ?? null; });
 
   // En jeu maintenant : jeu Steam en cours (clé Steam) et parties League of Legends en direct (API Riot).
+  // Seulement Counter-Strike 2 (appid Steam 730) et League of Legends : Steam ne dit pas sur quelle map on joue,
+  // et Riot ne donne pas de partie Valorant en cours.
   latest.ingame = [
-    ...players.filter((p) => p.playing).map((p) => ({ name: p.name, avatar: p.avatar, game: p.playing.game, url: `https://steamcommunity.com/profiles/${p.steam64}` })),
-    ...(lol?.players ?? []).filter((p) => p.live).map((p) => ({ name: p.name, avatar: p.avatar, game: 'League of Legends', detail: p.live.queue, since: p.live.start, url: `https://www.op.gg/summoners/${p.region ?? 'euw'}/${encodeURIComponent((p.riotId ?? '').replace('#', '-'))}/ingame` })),
+    ...players.filter((p) => p.playing?.gameId === '730').map((p) => ({ game: 'cs', name: p.name, avatar: p.avatar, detail: p.faceit?.level ? `FACEIT ${p.faceit.elo}` : null, url: `https://steamcommunity.com/profiles/${p.steam64}` })),
+    ...(lol?.players ?? []).filter((p) => p.live).map((p) => ({ game: 'lol', name: p.name, avatar: p.avatar, detail: [p.live.queue, p.live.champion].filter(Boolean).join(' · '), icon: p.live.icon ?? null, since: p.live.start, url: `https://www.op.gg/summoners/${p.region ?? 'euw'}/${encodeURIComponent((p.riotId ?? '').replace('#', '-'))}/ingame` })),
   ];
 
   // Copie des avatars sur le site : le générateur d'images peut alors les dessiner dans un PNG
@@ -658,13 +660,35 @@ async function main() {
   }
 }
 
-// Une ligne par joueur et par match : [clé du match, date (s), mode, résultat, kills, morts, ADR, rating ×100].
+// Une ligne par joueur et par match : [clé du match, date (s), mode, résultat, kills, morts, ADR, rating ×100,
+// 4K, aces, map]. Valorant : ADR = ACS, map ; LoL : ADR = CS, rating = KDA ×100, « map » = champion, 4K/5K = quadra/penta.
 // La clé est commune aux membres du même match (stacks). Mise à jour quand les stats arrivent plus tard.
 const ARCHIVE_DAYS = 220;
 const SRC = { faceit: 'f', premier: 'p', mm: 'm', wingman: 'w', renown: 'r' };
-function buildArchive(prev, players, bundle, now) {
-  const out = {};
+// Format : { cs: { joueur: [lignes] }, valorant: {…}, lol: {…} }. Valorant : ADR = ACS ; LoL : ADR = CS, rating = KDA ×100.
+function buildArchive(prevAll, players, bundle, now, valorant, lol) {
+  // Ancien format (seulement Counter-Strike 2, sans clé par jeu).
+  const prevGames = prevAll?.cs || prevAll?.valorant || prevAll?.lol ? prevAll : { cs: prevAll ?? {} };
   const cutoff = Math.floor((now.getTime() - ARCHIVE_DAYS * 864e5) / 1000);
+  const merge = (prev, list, rowsOf) => {
+    const res = {};
+    for (const p of list) {
+      const rows = new Map((prev?.[p.id] ?? []).filter((r) => r[1] >= cutoff).map((r) => [r[0], r]));
+      for (const r of rowsOf(p)) rows.set(r[0], r);
+      res[p.id] = [...rows.values()].sort((a, b) => b[1] - a[1]);
+    }
+    return res;
+  };
+  const t = (iso) => Math.floor(new Date(iso).getTime() / 1000);
+  return {
+    cs: buildCsArchive(prevGames.cs ?? {}, players, bundle, cutoff),
+    valorant: merge(prevGames.valorant, valorant?.players ?? [], (p) => (p.recent ?? []).map((m) => [`v:${m.id}`, t(m.at), 'c', m.result ?? '', m.k, m.d, m.acs ?? null, null, null, null, m.map ?? null])),
+    lol: merge(prevGames.lol, lol?.players ?? [], (p) => (p.recent ?? []).map((m) => [`o:${m.id}`, t(m.at), m.queue === 'flex' ? 'x' : 's', m.result ?? '', m.k, m.d, m.cs ?? null, m.d ? Math.round(((m.k + m.a) / m.d) * 100) : (m.k + m.a) * 100, m.multi === 'QUADRAKILL' ? 1 : 0, m.multi === 'PENTAKILL' ? 1 : 0, m.champion ?? null])),
+  };
+}
+
+function buildCsArchive(prev, players, bundle, cutoff) {
+  const out = {};
   for (const p of players) {
     const rows = new Map((prev[p.id] ?? []).filter((r) => r[1] >= cutoff).map((r) => [r[0], r]));
     for (const m of p.matches ?? []) {
@@ -675,7 +699,8 @@ function buildArchive(prev, players, bundle, now) {
       const r100 = rating == null ? null : Math.round((Math.abs(rating) <= 1 ? rating * 100 : rating) * 100);
       const old = rows.get(key);
       rows.set(key, [key, Math.floor(new Date(m.at).getTime() / 1000), SRC[m.source] ?? 'o', m.result ?? '',
-        r?.k ?? old?.[4] ?? null, r?.d ?? old?.[5] ?? null, r?.adr != null ? Math.round(r.adr) : old?.[6] ?? null, r100 ?? old?.[7] ?? null]);
+        r?.k ?? old?.[4] ?? null, r?.d ?? old?.[5] ?? null, r?.adr != null ? Math.round(r.adr) : old?.[6] ?? null, r100 ?? old?.[7] ?? null,
+        r?.k4 ?? old?.[8] ?? null, r?.k5 ?? old?.[9] ?? null, m.map ?? old?.[10] ?? null]);
     }
     out[p.id] = [...rows.values()].sort((a, b) => b[1] - a[1]);
   }

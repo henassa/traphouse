@@ -6,18 +6,18 @@ import { esc, faceitBadge, fmt, mmBadge, premierBadge, wingmanBadge } from './ui
 import { mmName, premierColor } from './ranks.js';
 
 const LOL_TIERS = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
-const LOL_COLORS = { IRON: '#8a8a8a', BRONZE: '#b0764b', SILVER: '#aab4c0', GOLD: '#e5b84c', PLATINUM: '#4fb8a8', EMERALD: '#3fc36b', DIAMOND: '#6f8cff', MASTER: '#c45cff', GRANDMASTER: '#ff5555', CHALLENGER: '#f4d27a' };
+export const LOL_COLORS = { IRON: '#8a8a8a', BRONZE: '#b0764b', SILVER: '#aab4c0', GOLD: '#e5b84c', PLATINUM: '#4fb8a8', EMERALD: '#3fc36b', DIAMOND: '#6f8cff', MASTER: '#c45cff', GRANDMASTER: '#ff5555', CHALLENGER: '#f4d27a' };
 const LOL_DIVS = { IV: 0, III: 1, II: 2, I: 3 };
 const VAL_COLORS = ['#8a8a8a', '#b0764b', '#aab4c0', '#e5b84c', '#4fb8c8', '#c084fc', '#3fc36b', '#e0566b', '#fff1a8'];
-const valColor = (tier) => VAL_COLORS[Math.min(8, Math.max(0, Math.floor((tier - 3) / 3)))];
+export const valColor = (tier) => VAL_COLORS[Math.min(8, Math.max(0, Math.floor((tier - 3) / 3)))];
 const cap = (s) => s.charAt(0) + s.slice(1).toLowerCase();
-const two = (v) => v.toFixed(2).replace('.', ',');
-const signed2 = (v) => `${v > 0 ? '+' : ''}${two(v)}`;
+export const two = (v) => v.toFixed(2).replace('.', ',');
+export const signed2 = (v) => `${v > 0 ? '+' : ''}${two(v)}`;
 
 // Image servie par le site (copiée par le workflow) quand elle existe : indispensable pour l'export PNG.
 export const localImg = (data, base, url) => (url && data.mirror?.[url] ? base + data.mirror[url] : url);
 
-function avatarImg(p, url, size) {
+export function avatarImg(p, url, size) {
   const style = `width:${size}px;height:${size}px`;
   if (url) return `<img src="${esc(url)}" alt="" class="avatar" style="${style}">`;
   const initials = p.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
@@ -26,10 +26,10 @@ function avatarImg(p, url, size) {
 
 const lolScore = (q) => (q ? LOL_TIERS.indexOf(q.tier) * 400 + (LOL_DIVS[q.division] ?? 0) * 100 + (q.lp ?? 0) : null);
 const lolName = (q) => { const t = cap(q.tier); return LOL_TIERS.indexOf(q.tier) >= 7 ? t : `${t} ${q.division ?? ''}`.trim(); };
-const lolRank = (q) => `<span class="c-rank"><img class="rank-img" src="img/lol/${q.tier}.png" alt="" style="height:24px;width:auto"><b style="color:${LOL_COLORS[q.tier]}">${lolName(q)}</b></span>`;
-const valRank = (id, name, base) => `<span class="c-rank"><img class="rank-img" src="${base}valorant-tiers/${id}.png" alt="" width="24" height="24" data-remote="https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/${id}/largeicon.png" onerror="if(this.dataset.remote){this.src=this.dataset.remote;this.dataset.remote=''}else{this.remove()}"><b style="color:${valColor(id)}">${esc(name ?? '')}</b></span>`;
-const ratio = (v, good = 1) => `<b class="${v >= good ? 'up' : 'down'}">${two(v)}</b>`;
-const pct = (v) => `<b class="${v >= 50 ? 'up' : 'down'}">${v} %</b>`;
+export const lolRank = (q) => `<span class="c-rank"><img class="rank-img" src="img/lol/${q.tier}.png" alt="" style="height:24px;width:auto"><b style="color:${LOL_COLORS[q.tier]}">${lolName(q)}</b></span>`;
+export const valRank = (id, name, base) => `<span class="c-rank"><img class="rank-img" src="${base}valorant-tiers/${id}.png" alt="" width="24" height="24" data-remote="https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/${id}/largeicon.png" onerror="if(this.dataset.remote){this.src=this.dataset.remote;this.dataset.remote=''}else{this.remove()}"><b style="color:${valColor(id)}">${esc(name ?? '')}</b></span>`;
+export const ratio = (v, good = 1) => `<b class="${v >= good ? 'up' : 'down'}">${two(v)}</b>`;
+export const pct = (v) => `<b class="${v >= 50 ? 'up' : 'down'}">${v} %</b>`;
 // Sur une période, les ratios (K/D, victoires…) ne comptent qu'à partir de 3 matchs.
 const MIN_GAMES = 3;
 const enough = (p, v) => (v != null && p.period.games >= MIN_GAMES ? v : null);
@@ -132,24 +132,34 @@ function table(game, data, { top, arrows, base, sort, columns, split, note }) {
 
 // Classement des stacks (membres qui ont joué ensemble) : liste fournie par le générateur.
 const STACK_NAMES = { 2: 'duos', 3: 'trios', 4: 'stacks de 4', 5: 'stacks de 5' };
+const GAME_TITLE = { cs: 'Counter-Strike 2', valorant: 'Valorant', lol: 'League of Legends' };
 function stackTable(stacks, data, { top, base, size, note }) {
   const rows = stacks.slice(0, top);
   if (!rows.length) return '';
+  const game = rows[0].game;
+  const day = (iso) => (iso ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(new Date(iso)) : '—');
+  const stat = (st) => (st.stat == null ? '<span class="muted">—</span>'
+    : game === 'cs' ? `<b class="${st.stat >= 0 ? 'up' : 'down'}">${signed2(st.stat)}</b>`
+    : game === 'valorant' ? `<b>${Math.round(st.stat)}</b>` : `<b>${two(st.stat)}</b>`);
+  // Noms sur plusieurs lignes si besoin : tous les membres restent lisibles.
   const tr = (st, i) => `<tr>
       <td class="c-pos ${i < 3 ? 'accent' : 'muted'}">${i + 1}</td>
-      <td class="c-who"><span class="who-in"><span class="stack">${st.players.map((p) => avatarImg(p, localImg(data, base, p.avatar), 22)).join('')}</span><span class="truncate">${esc(st.players.map((p) => p.name).join(' · '))}</span></span></td>
+      <td class="c-stack"><div class="c-stack-in"><span class="stack">${st.players.map((p) => avatarImg(p, localImg(data, base, p.avatar ?? p.card), 22)).join('')}</span><span class="st-names">${st.players.map((p) => esc(p.name)).join(' · ')}</span></div></td>
       <td><b>${st.games}</b></td>
+      <td><span class="up">${st.wins}</span> – <span class="down">${st.losses}</span></td>
       <td>${pct(st.winrate)}</td>
-      <td>${st.rating == null ? '<span class="muted">—</span>' : `<b class="${st.rating >= 0 ? 'up' : 'down'}">${signed2(st.rating)}</b>`}</td>
+      <td>${st.kd == null ? '<span class="muted">—</span>' : ratio(st.kd)}</td>
+      <td>${stat(st)}</td>
+      <td class="muted">${day(st.last)}</td>
     </tr>`;
-  const width = POS_W + 300 + 60 + 62 + 66;
-  return `<section class="window card-win" name="Meilleurs ${STACK_NAMES[size] ?? 'stacks'}">
-    <div class="sunken"><table class="card-table" style="width:${width}px">
-      <colgroup><col style="width:${POS_W}px"><col style="width:300px"><col style="width:60px"><col style="width:62px"><col style="width:66px"></colgroup>
-      <thead><tr><th>#</th><th class="c-who">Joueurs</th><th>Matchs</th><th>Vict.</th><th>Rating</th></tr></thead>
+  const W = [POS_W, 290, 58, 66, 58, 54, 62, 62];
+  return `<section class="window card-win" name="Meilleurs ${STACK_NAMES[size] ?? 'stacks'} · ${GAME_TITLE[game]}">
+    <div class="sunken"><table class="card-table" style="width:${W.reduce((a, b) => a + b, 0)}px">
+      <colgroup>${W.map((w) => `<col style="width:${w}px">`).join('')}</colgroup>
+      <thead><tr><th>#</th><th class="c-who">Joueurs</th><th>Matchs</th><th>V – D</th><th>Vict.</th><th>K/D</th><th>${rows[0].statLabel}</th><th>Dernier</th></tr></thead>
       <tbody>${rows.map(tr).join('')}</tbody>
     </table></div>
-    <p class="card-count muted">${note ? `${esc(note)} · ` : ''}Counter-Strike 2 · ${MIN_GAMES} matchs ensemble minimum · ${stacks.length} stacks</p>
+    <p class="card-count muted">${note ? `${esc(note)} · ` : ''}${MIN_GAMES} matchs ensemble minimum · ${stacks.length} stacks</p>
   </section>`;
 }
 
@@ -176,16 +186,22 @@ export function renderCard(data, opts = {}) {
   const { games = ['cs', 'valorant', 'lol'], top = 10, arrows = true, layout = 'wide', base = 'data/', sort = {}, columns = {}, split = 1, format = 'auto', note = '', stacks = null, stackSize = 0 } = opts;
   const title = opts.title || 'TRAPHOUSE';
   const subtitle = opts.subtitle || defaultSubtitle(data);
-  let tables = CARD_GAMES.filter((g) => games.includes(g.key))
+  const tables = CARD_GAMES.filter((g) => games.includes(g.key))
     .map((g) => table(g, data, { top, arrows, base, sort: sort[g.key], columns: columns[g.key], split, note }))
     .filter(Boolean);
   if (stacks) tables.push(stackTable(stacks, data, { top, base, size: stackSize, note }));
+  return wrapCard(`<div class="card-grid">${tables.join('') || '<p class="muted">Aucun classement à afficher.</p>'}</div>`, { ...opts, title, subtitle, layout });
+}
+
+// Habillage commun à tous les visuels : en-tête TRAPHOUSE, fond sombre, cadre fixe pour les formats réseaux.
+export function wrapCard(inner, opts = {}) {
+  const { layout = 'wide', format = 'auto' } = opts;
   const root = `<div class="card-root ${layout === 'tall' ? 'tall' : 'wide'}">
     <header class="card-head">
       <img src="icon-64.png" alt="" width="40" height="40">
-      <div><h1>${esc(title)}</h1><p class="muted">${esc(subtitle)}</p></div>
+      <div><h1>${esc(opts.title || 'TRAPHOUSE')}</h1><p class="muted">${esc(opts.subtitle ?? '')}</p></div>
     </header>
-    <div class="card-grid">${tables.join('') || '<p class="muted">Aucun classement à afficher.</p>'}</div>
+    ${inner}
   </div>`;
   const f = FORMATS[format];
   if (!f?.w) return root;

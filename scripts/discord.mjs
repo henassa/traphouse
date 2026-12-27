@@ -133,8 +133,8 @@ export async function postDaily(url, latest, siteUrl, timezone = 'Europe/Zurich'
 }
 
 // Poste l'image du classement (capture de card.html). Renvoie false si Discord refuse, pour retomber sur le texte.
-export async function postImage(url, png, siteUrl, timezone = 'Europe/Zurich', now = new Date()) {
-  const label = postTitle(timezone, now);
+export async function postImage(url, png, siteUrl, timezone = 'Europe/Zurich', now = new Date(), title = null) {
+  const label = title ?? postTitle(timezone, now);
   const payload = {
     username: 'TRAPHOUSE',
     avatar_url: siteUrl ? `${siteUrl}icon-180.png` : undefined,
@@ -181,12 +181,12 @@ async function postFromSite() {
   const latest = await res.json();
   const tz = latest.timezone ?? 'Europe/Zurich';
 
-  async function capture() {
+  async function capture(query = '') {
     const { chromium } = await import('playwright-core');
     const browser = await chromium.launch({ channel: 'chrome' });
     try {
       const page = await browser.newPage({ viewport: { width: 1240, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark' });
-      await page.goto(`${site}card.html?t=${Date.now()}`, { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto(`${site}card.html?t=${Date.now()}${query ? `&${query}` : ''}`, { waitUntil: 'networkidle', timeout: 30000 });
       await page.waitForSelector('body[data-ready="1"]', { timeout: 20000 });
       return await (await page.$('#card .card-root')).screenshot({ type: 'png' });
     } finally {
@@ -197,6 +197,13 @@ async function postFromSite() {
   let ok = false;
   try {
     ok = await postImage(url, await capture(), site, tz);
+    // Le 1er du mois : récap du mois précédent en plus.
+    const dayOfMonth = Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric' }).format(new Date()));
+    if (dayOfMonth === 1) {
+      const png = await capture('view=recap');
+      const label = new Intl.DateTimeFormat('fr-FR', { timeZone: tz, month: 'long', year: 'numeric' }).format(new Date(Date.now() - 2 * 864e5));
+      await postImage(url, png, site, tz, new Date(), `Récap du mois · ${label}`);
+    }
   } catch (e) {
     console.log(`Capture impossible (${e.message}), on poste la version texte.`);
   }

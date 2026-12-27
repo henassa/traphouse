@@ -1,5 +1,6 @@
 import { faceitColor, mmName, premierColor } from './ranks.js';
 import { CARD_GAMES, FORMATS, fitFrame, renderCard, waitImages } from './cardview.js';
+import { maps, playerCard, progress, recap, records, streaks, versus } from './visuals.js';
 import { buildModel } from './stats.js';
 import { ago, avatar, delta, esc, faceitBadge, fmt, icon, leetifyRating, mmBadge, premierBadge, wingmanBadge } from './ui.js';
 
@@ -77,7 +78,7 @@ const state = {
   page: ({ '#calendrier': 'calendar', '#feed': 'feed', '#images': 'images' })[location.hash] ?? 'ladder',
   game: location.hash === '#valorant' ? 'val' : location.hash === '#lol' ? 'lol' : 'cs',
   feedGame: 'all',
-  img: { games: ['cs', 'valorant', 'lol'], top: '10', split: '1', format: 'auto', layout: 'wide', title: 'TRAPHOUSE', subtitle: '', arrows: true, sort: {}, columns: {}, period: 'profile', mode: 'all', stacks: '0' },
+  img: { games: ['cs', 'valorant', 'lol'], top: '10', split: '1', format: 'auto', layout: 'wide', title: 'TRAPHOUSE', subtitle: '', arrows: true, sort: {}, columns: {}, period: 'profile', mode: 'all', stacks: '0', stackGame: 'cs', view: 'ladder', player: '', a: '', b: '', month: 'this', vgame: 'cs', metric: 'elo', count: '5' },
   archive: null,
   bundle: null,
   lolSort: 'solo',
@@ -101,6 +102,7 @@ async function load() {
   try {
     const [latest, series] = await Promise.all([get('latest.json'), get('series.json').catch(() => null)]);
     state.latest = latest;
+    state.series = series;
     // La démo est figée : on la calcule à la date où elle a été générée.
     state.now = DEMO ? new Date(new Date(latest.generatedAt).getTime() + 14 * 60e3) : new Date();
     state.model = buildModel(latest, series, state.now);
@@ -550,13 +552,14 @@ function memberAvatar(x) {
   return hit?.avatar ?? x.avatar ?? null;
 }
 
-// En jeu maintenant : jeu Steam en cours et parties League of Legends en direct.
+// En jeu maintenant : Counter-Strike 2 (d'après Steam) et parties League of Legends en direct (API Riot).
 function ingameBox() {
-  const list = state.latest.ingame ?? [];
+  const list = (state.latest.ingame ?? []).filter((x) => x.game === 'cs' || x.game === 'lol');
   if (!list.length) return '';
   const rows = list.map((x) => `<li>
       ${ext(x.url, avatar({ name: x.name, avatar: pic(x.avatar) }, 32))}
-      <div class="min-w-0">${ext(x.url, `<b>${esc(x.name)}</b>`)}<br><span class="ig-game"><span class="ig-dot"></span>${esc(x.game)}${x.detail ? ` · ${esc(x.detail)}` : ''}</span>${x.since ? `<span class="text-[11px] muted"> · ${ago(x.since, state.now).replace('il y a ', 'depuis ')}</span>` : ''}</div>
+      <div class="min-w-0">${ext(x.url, `<b>${esc(x.name)}</b>`)}<br><span class="ig-game"><span class="ig-dot"></span>${GAME_NAME[x.game]}</span>${x.detail ? `<br><span class="text-[11px] muted">${esc(x.detail)}${x.since ? ` · ${ago(x.since, state.now).replace('il y a ', 'depuis ')}` : ''}</span>` : ''}</div>
+      ${x.icon ? `<img class="pp-icon" src="${esc(x.icon)}" alt="" onerror="this.remove()">` : ''}
     </li>`).join('');
   return win(`En jeu (${list.length})`, `<ul class="wk">${rows}</ul>`, 'no-resize side-box');
 }
@@ -715,10 +718,13 @@ function periodRange() {
   return { from: 0, label: o.mode === 'all' ? '' : 'Tout le suivi' };
 }
 
-function rowsFor(id) {
-  const { from } = periodRange();
+// Archive par jeu ({ cs, valorant, lol }) ; l'ancien format ne contenait que Counter-Strike 2.
+const archiveOf = (game) => (state.archive?.cs || state.archive?.valorant || state.archive?.lol ? state.archive[game] ?? {} : game === 'cs' ? state.archive ?? {} : {});
+
+function rowsFor(id, game = 'cs') {
+  const { from, to = Infinity } = periodRange();
   const mode = state.img.mode;
-  return (state.archive?.[id] ?? []).filter((r) => r[1] * 1000 >= from && (mode === 'all' || r[2] === mode));
+  return (archiveOf(game)[id] ?? []).filter((r) => r[1] * 1000 >= from && r[1] * 1000 < to && (game !== 'cs' || mode === 'all' || r[2] === mode));
 }
 
 function aggregate(rows) {
@@ -744,34 +750,60 @@ function cardData() {
   return { ...state.latest, players: (state.latest.players ?? []).map((p) => ({ ...p, period: aggregate(rowsFor(p.id)) })) };
 }
 
-// Stacks : membres présents dans le même match (2 à 5). Classés par victoires, 3 matchs ensemble minimum.
+// Stacks : membres présents dans le même match (2 à 5), pour le jeu choisi. Classés par victoires,
+// 3 matchs ensemble minimum. Détails : bilan, K/D du groupe, stat moyenne, dernière partie ensemble.
+const STACK_STAT = { cs: 'Rating', valorant: 'ACS', lol: 'KDA' };
 function stackRanking() {
   const size = state.img.stacks;
   if (size === '0' || !state.archive) return null;
+  const game = state.img.stackGame;
+  const list = game === 'cs' ? state.latest.players : game === 'valorant' ? (state.latest.valorant?.players ?? []).map((p) => ({ ...p, avatar: p.card })) : state.latest.lol?.players;
+  const people = new Map((list ?? []).map((p) => [p.id, p]));
   const byKey = new Map();
-  const people = new Map((state.latest.players ?? []).map((p) => [p.id, p]));
-  for (const id of people.keys()) for (const r of rowsFor(id)) byKey.set(r[0], [...(byKey.get(r[0]) ?? []), [id, r]]);
+  for (const id of people.keys()) for (const r of rowsFor(id, game)) byKey.set(r[0], [...(byKey.get(r[0]) ?? []), [id, r]]);
   const stacks = new Map();
   for (const members of byKey.values()) {
     if (members.length < 2) continue;
     if (size !== 'all' && members.length !== Number(size)) continue;
     const ids = members.map(([id]) => id).sort();
     const k = ids.join('+');
-    const st = stacks.get(k) ?? { ids, games: 0, wins: 0, ratings: [] };
+    const st = stacks.get(k) ?? { ids, games: 0, wins: 0, losses: 0, k: 0, d: 0, stat: [], last: 0 };
     st.games++;
-    if (members[0][1][3] === 'W') st.wins++;
-    for (const [, r] of members) if (r[7] != null) st.ratings.push(r[7] / 100);
+    const res = members[0][1][3];
+    if (res === 'W') st.wins++; else if (res === 'L') st.losses++;
+    st.last = Math.max(st.last, members[0][1][1]);
+    for (const [, r] of members) {
+      if (r[4] != null && r[5] != null) { st.k += r[4]; st.d += r[5]; }
+      const v = game === 'cs' ? r[7] : game === 'valorant' ? r[6] : r[7];
+      if (v != null) st.stat.push(game === 'valorant' ? v : v / 100);
+    }
     stacks.set(k, st);
   }
   return [...stacks.values()]
     .filter((st) => st.games >= 3)
-    .map((st) => ({ players: st.ids.map((id) => people.get(id)), games: st.games, winrate: Math.round((st.wins / st.games) * 100), rating: st.ratings.length ? st.ratings.reduce((a, b) => a + b, 0) / st.ratings.length : null }))
+    .map((st) => ({
+      players: st.ids.map((id) => people.get(id)), games: st.games, wins: st.wins, losses: st.losses,
+      winrate: Math.round((st.wins / st.games) * 100),
+      kd: st.d ? st.k / st.d : null,
+      stat: st.stat.length ? st.stat.reduce((a, b) => a + b, 0) / st.stat.length : null,
+      statLabel: STACK_STAT[game], game,
+      last: st.last ? new Date(st.last * 1000).toISOString() : null,
+    }))
     .sort((a, b) => b.winrate - a.winrate || b.games - a.games);
 }
+
+// Visuels proposés par le générateur.
+const VIEWS = [
+  ['ladder', 'Classements'], ['player', 'Carte joueur'], ['versus', 'Face-à-face'], ['recap', 'Récap du mois'],
+  ['maps', 'Maps'], ['records', 'Records'], ['streaks', 'Séries en cours'], ['progress', 'Progression'],
+];
 
 function imagesPage() {
   const o = state.img;
   const chip = (name, v, l, cur) => `<button type="button" class="chip ${String(cur) === String(v) ? 'on' : ''}" data-img-set="${name}" data-value="${v}">${l}</button>`;
+  const csPeople = (state.latest.players ?? []).filter((p) => p.faceit?.elo || p.leetify?.premier || p.matches?.length);
+  const select = (key, cur, list) => `<select data-img-pick="${key}">${list.map((p) => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
+  const gameChips = (key, cur, withLol = true) => `<div class="chips">${[['cs', 'Counter-Strike 2'], ['valorant', 'Valorant'], ...(withLol ? [['lol', 'League of Legends']] : [])].map(([k, l]) => chip(key, k, l, cur)).join('')}</div>`;
   const gameBlock = (g) => {
     const on = o.games.includes(g.key);
     const cols = o.columns[g.key] ?? g.show;
@@ -781,44 +813,111 @@ function imagesPage() {
       <label class="img-sort"><span>Trier par</span><select data-img-sort="${g.key}">${Object.entries(g.cols).filter(([, c]) => c.sortable !== false).map(([k, c]) => `<option value="${k}" ${sort === k ? 'selected' : ''}>${c.label}</option>`).join('')}</select></label>
     </fieldset>`;
   };
+  const periodBox = (title = 'Période') => `<fieldset><legend>${title}</legend>
+      <div class="chips">${Object.entries(PERIODS).map(([k, l]) => chip('period', k, l, o.period)).join('')}</div>
+      <span class="img-sub">Matchs Counter-Strike 2 pris en compte</span>
+      <div class="chips">${Object.entries(MODES).map(([k, l]) => chip('mode', k, l, o.mode)).join('')}</div>
+    </fieldset>`;
+  const topBox = (split = true) => `<fieldset><legend>Nombre de lignes</legend>
+      <div class="chips">${[3, 5, 10, 20].map((n) => chip('top', n, `Top ${n}`, o.top)).join('')}</div>
+      <label class="img-opt mt-1.5">Top <input class="search img-num" type="number" min="1" max="99" data-img="top" value="${esc(String(o.top))}"></label>
+      ${split ? `<span class="img-sub">Couper chaque top en</span><div class="chips">${[1, 2, 3].map((n) => chip('split', n, n === 1 ? '1 colonne' : `${n} colonnes`, o.split)).join('')}</div>` : ''}
+    </fieldset>`;
+
+  let controls = '';
+  if (o.view === 'ladder') {
+    controls = `${periodBox('Période (Counter-Strike 2)')}
+      <p class="img-hint">Matchs, victoires, K/D, ADR et rating sont recalculés sur la période (3 matchs minimum pour être classé). « Profil » = chiffres du profil Leetify.</p>
+      ${CARD_GAMES.map(gameBlock).join('')}
+      <fieldset><legend>Meilleurs stacks</legend>
+        ${gameChips('stackGame', o.stackGame)}
+        <span class="img-sub">Taille</span>
+        <div class="chips">${[['0', 'Aucun'], ['2', 'Duos'], ['3', 'Trios'], ['4', 'Stacks de 4'], ['5', 'Stacks de 5'], ['all', 'Tous']].map(([k, l]) => chip('stacks', k, l, o.stacks)).join('')}</div>
+        <p class="img-hint">Membres qui ont joué ensemble, classés par pourcentage de victoires (3 matchs ensemble minimum), sur la période choisie.</p>
+      </fieldset>
+      ${topBox()}`;
+  } else if (o.view === 'player') {
+    controls = `<fieldset><legend>Joueur</legend>${select('player', o.player || csPeople[0]?.id, csPeople)}
+      <p class="img-hint">Tous ses rangs (Counter-Strike 2, Valorant et LoL quand le pseudo est le même) et ses stats sur la période.</p></fieldset>${periodBox()}`;
+  } else if (o.view === 'versus') {
+    controls = `<fieldset><legend>Joueurs</legend>${select('a', o.a || csPeople[0]?.id, csPeople)}<span class="img-sub">contre</span>${select('b', o.b || csPeople[1]?.id, csPeople)}</fieldset>${periodBox()}`;
+  } else if (o.view === 'recap') {
+    controls = `<fieldset><legend>Mois</legend><div class="chips">${chip('month', 'this', 'Ce mois-ci', o.month)}${chip('month', 'last', 'Mois dernier', o.month)}</div>
+      <p class="img-hint">Montées FACEIT et Premier, le plus de matchs par jeu, meilleur match, aces, plus longue série, le plus en forme et le meilleur stack. Posté aussi tout seul sur Discord le 1er de chaque mois.</p></fieldset>`;
+  } else if (o.view === 'maps' || o.view === 'records' || o.view === 'streaks') {
+    controls = `<fieldset><legend>Jeu</legend>${gameChips('vgame', o.vgame)}${o.view === 'maps' && o.vgame === 'lol' ? '<p class="img-hint">En League of Legends, ce sont les champions.</p>' : ''}</fieldset>${periodBox()}${o.view !== 'records' ? topBox(false) : ''}`;
+  } else if (o.view === 'progress') {
+    controls = `<fieldset><legend>Courbe</legend><div class="chips">${chip('metric', 'elo', 'ELO FACEIT', o.metric)}${chip('metric', 'premier', 'Premier', o.metric)}</div>
+      <span class="img-sub">Joueurs (les mieux classés)</span><div class="chips">${[3, 5, 8].map((n) => chip('count', n, `${n} joueurs`, o.count)).join('')}</div></fieldset>
+      <fieldset><legend>Période</legend><div class="chips">${chip('period', 'profile', '90 derniers jours', o.period)}${chip('period', '30d', '30 derniers jours', o.period)}${chip('period', 'faceit', 'Saison FACEIT', o.period)}${chip('period', 'premier', 'Saison Premier', o.period)}</div></fieldset>`;
+  }
+
   return win('Générateur d’images', `<div class="img-tool">
       <div class="img-form">
-        <fieldset><legend>Période (Counter-Strike 2)</legend>
-          <div class="chips">${Object.entries(PERIODS).map(([k, l]) => chip('period', k, l, o.period)).join('')}</div>
-          <span class="img-sub">Matchs pris en compte</span>
-          <div class="chips">${Object.entries(MODES).map(([k, l]) => chip('mode', k, l, o.mode)).join('')}</div>
-          <p class="img-hint">Matchs, victoires, K/D, ADR et rating sont recalculés sur la période (3 matchs minimum pour être classé). « Profil » = chiffres du profil Leetify.</p>
-        </fieldset>
-        ${CARD_GAMES.map(gameBlock).join('')}
-        <fieldset><legend>Meilleurs stacks</legend>
-          <div class="chips">${[['0', 'Aucun'], ['2', 'Duos'], ['3', 'Trios'], ['4', 'Stacks de 4'], ['5', 'Stacks de 5'], ['all', 'Tous']].map(([k, l]) => chip('stacks', k, l, o.stacks)).join('')}</div>
-          <p class="img-hint">Membres qui ont joué ensemble en Counter-Strike 2, classés par pourcentage de victoires (3 matchs ensemble minimum), sur la période choisie.</p>
-        </fieldset>
-        <fieldset><legend>Joueurs</legend>
-          <div class="chips">${[3, 5, 10, 20].map((n) => chip('top', n, `Top ${n}`, o.top)).join('')}</div>
-          <label class="img-opt mt-1.5">Top <input class="search img-num" type="number" min="1" max="99" data-img="top" value="${esc(String(o.top))}"></label>
-          <span class="img-sub">Couper chaque top en</span>
-          <div class="chips">${[1, 2, 3].map((n) => chip('split', n, n === 1 ? '1 colonne' : `${n} colonnes`, o.split)).join('')}</div>
-        </fieldset>
+        <fieldset><legend>Visuel</legend><div class="chips">${VIEWS.map(([k, l]) => chip('view', k, l, o.view)).join('')}</div></fieldset>
+        ${controls}
         <fieldset><legend>Format</legend>
           <div class="chips">${Object.entries(FORMATS).map(([k, f]) => chip('format', k, f.label, o.format)).join('')}</div>
-          <span class="img-sub">Disposition des jeux</span>
-          <div class="chips">${chip('layout', 'wide', 'Côte à côte', o.layout)}${chip('layout', 'tall', 'Les uns sous les autres', o.layout)}</div>
+          ${o.view === 'ladder' ? `<span class="img-sub">Disposition des jeux</span><div class="chips">${chip('layout', 'wide', 'Côte à côte', o.layout)}${chip('layout', 'tall', 'Les uns sous les autres', o.layout)}</div>` : ''}
         </fieldset>
         <fieldset><legend>Textes</legend>
           <input class="search" type="text" data-img="title" value="${esc(o.title)}" placeholder="Titre">
-          <input class="search mt-1.5" type="text" data-img="subtitle" value="${esc(o.subtitle)}" placeholder="Sous-titre (date par défaut)">
-          <label class="img-opt mt-1.5"><input type="checkbox" data-img="arrows" ${o.arrows ? 'checked' : ''}> Flèches depuis le dernier classement Discord</label>
+          <input class="search mt-1.5" type="text" data-img="subtitle" value="${esc(o.subtitle)}" placeholder="Sous-titre (automatique)">
+          ${o.view === 'ladder' ? `<label class="img-opt mt-1.5"><input type="checkbox" data-img="arrows" ${o.arrows ? 'checked' : ''}> Flèches depuis le dernier classement Discord</label>` : ''}
         </fieldset>
         <button type="button" id="img-download" class="dc-join">Télécharger le PNG</button>
         <p id="img-status" class="text-[12px] muted m-0 mt-1.5"></p>
       </div>
       <div class="img-preview sunken"><div id="img-card"></div></div>
     </div>
-    <p class="mx-0 mb-0 mt-2 text-[12px] muted">Le visuel garde un fond sombre. Les formats réseaux gardent la taille exacte (Twitter / X 1600 × 900, carré 1080 × 1080, story 1080 × 1920) et le PNG est exporté en double définition.</p>`, 'no-resize');
+    <p class="mx-0 mb-0 mt-2 text-[12px] muted">Fond sombre dans tous les cas. Les formats réseaux gardent la taille exacte (Twitter / X 1600 × 900, carré 1080 × 1080, story 1080 × 1920) et le PNG est exporté en double définition. Les stats par période viennent des matchs gardés par le site.</p>`, 'no-resize');
 }
 
-// Overlay OBS : choix du joueur, lien à copier dans une source « Navigateur », aperçu.
+// Mois du récap : du 1er au dernier jour (heure de Zurich approximée par la date locale).
+function monthRange(which) {
+  const n = state.now;
+  const start = new Date(n.getFullYear(), n.getMonth() - (which === 'last' ? 1 : 0), 1);
+  const end = which === 'last' ? new Date(n.getFullYear(), n.getMonth(), 1) : n;
+  return { from: start.getTime(), to: end.getTime(), label: new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(start) };
+}
+
+// Contexte des visuels : lignes d'archive filtrées par période (et mode pour Counter-Strike 2).
+function visualCtx(range = periodRange()) {
+  const to = range.to ?? Infinity;
+  return {
+    data: state.latest, series: state.series, base: BASE, range,
+    rows: (game, id) => (archiveOf(game)[id] ?? []).filter((r) => r[1] * 1000 >= (range.from || 0) && r[1] * 1000 < to && (game !== 'cs' || state.img.mode === 'all' || r[2] === state.img.mode)),
+  };
+}
+
+function renderVisual() {
+  const o = state.img;
+  const opts = { ...o, base: BASE, top: topOf(o.top) };
+  if (o.view === 'player') return playerCard(visualCtx(), opts);
+  if (o.view === 'versus') return versus(visualCtx(), opts);
+  if (o.view === 'maps') return maps(visualCtx(), { ...opts, game: o.vgame });
+  if (o.view === 'records') return records(visualCtx(), { ...opts, game: o.vgame });
+  if (o.view === 'streaks') return streaks(visualCtx(), { ...opts, game: o.vgame });
+  if (o.view === 'progress') return progress(visualCtx(), { ...opts, count: Number(o.count) || 5 });
+  if (o.view === 'recap') {
+    // Récap : tous les modes Counter-Strike 2 sur le mois choisi.
+    const mode = o.mode;
+    o.mode = 'all';
+    const html = recap(visualCtx(monthRange(o.month)), opts);
+    o.mode = mode;
+    return html;
+  }
+  return renderCard(cardData(), cardOpts());
+}
+
+// Overlays OBS : style, joueur, options ; lien à copier dans une source « Navigateur » et aperçu.
+const OV_STYLES = {
+  bar: ['Bandeau', 'Rang, ELO du jour, Premier, bilan du jour et 5 derniers résultats.', 900, 100],
+  compact: ['Compact', 'Juste le rang et l’écart du jour, pour un coin de l’écran.', 320, 70],
+  card: ['Carte', 'Carte verticale avec photo, rang, bilan et 5 derniers résultats.', 280, 380],
+  session: ['Session', 'Bilan depuis le début du live : matchs, V/D, K/D, rating, ELO gagné.', 900, 100],
+  ticker: ['Top 10 défilant', 'Le classement du Discord qui défile en bas de l’écran.', 1140, 70],
+};
 function overlayBox() {
   const people = [
     ...(state.latest.players ?? []).filter((p) => p.faceit?.elo || p.leetify?.premier).map((p) => ['cs', p.name]),
@@ -826,14 +925,33 @@ function overlayBox() {
     ...(state.latest.lol?.players ?? []).filter((p) => p.solo).map((p) => ['lol', p.name]),
   ];
   if (!people.length) return '';
-  const cur = state.overlay ?? `${people[0][0]}|${people[0][1]}`;
-  const [game, name] = cur.split('|');
-  const url = new URL(`overlay.html?player=${encodeURIComponent(name)}&game=${game}${DEMO ? '&demo' : ''}`, location.href).href;
+  const ov = state.ov ??= { style: 'bar', who: `${people[0][0]}|${people[0][1]}`, tgame: 'cs', bg: false, scale: '1', since: '' };
+  const [game, name] = ov.who.split('|');
+  const params = new URLSearchParams({ style: ov.style });
+  if (ov.style === 'ticker') params.set('game', ov.tgame); else { params.set('player', name); params.set('game', game); }
+  if (ov.style === 'session' && ov.since) params.set('since', ov.since);
+  if (ov.scale !== '1') params.set('scale', ov.scale);
+  if (ov.bg) params.set('bg', '1');
+  const url = new URL(`overlay.html?${params}${DEMO ? '&demo' : ''}`, location.href).href;
+  const [, desc, w, h] = OV_STYLES[ov.style];
   const label = { cs: 'Counter-Strike 2', valorant: 'Valorant', lol: 'League of Legends' };
-  return win('Overlay pour stream', `<p class="m-0 mb-2 text-[13px]">Un bandeau avec le rang, l’ELO du jour et le bilan de la journée, à ajouter dans OBS ou Streamlabs : <b>Sources › Navigateur</b>, colle le lien, largeur 900, hauteur 100. Le fond est transparent et les chiffres se rechargent tout seuls.</p>
-    <label class="img-sort"><span>Joueur</span><select id="ov-player">${people.map(([g, n]) => `<option value="${g}|${esc(n)}" ${`${g}|${n}` === cur ? 'selected' : ''}>${esc(n)} · ${label[g]}</option>`).join('')}</select></label>
-    <div class="flex gap-1.5 mt-1.5"><input class="search ov-link" id="ov-url" type="text" readonly value="${esc(url)}"><button type="button" class="chip" id="ov-copy">Copier</button></div>
-    <iframe class="ov-frame" src="${esc(url)}&bg=1" title="Aperçu de l’overlay"></iframe>`, 'no-resize');
+  const ch = (key, v, l) => `<button type="button" class="chip ${String(ov[key]) === String(v) ? 'on' : ''}" data-ov="${key}" data-value="${v}">${l}</button>`;
+  return win('Overlays pour stream', `<div class="ov-tool">
+    <div class="img-form">
+      <fieldset><legend>Style</legend><div class="chips">${Object.entries(OV_STYLES).map(([k, [l]]) => ch('style', k, l)).join('')}</div><p class="img-hint">${desc}</p></fieldset>
+      ${ov.style === 'ticker'
+        ? `<fieldset><legend>Jeu</legend><div class="chips">${Object.entries(label).map(([k, l]) => ch('tgame', k, l)).join('')}</div></fieldset>`
+        : `<fieldset><legend>Joueur</legend><select id="ov-player">${people.map(([g, n]) => `<option value="${g}|${esc(n)}" ${`${g}|${n}` === ov.who ? 'selected' : ''}>${esc(n)} · ${label[g]}</option>`).join('')}</select></fieldset>`}
+      ${ov.style === 'session' ? `<fieldset><legend>Début de la session</legend><input class="search" type="datetime-local" id="ov-since" value="${esc(ov.since)}"><p class="img-hint">Vide = depuis minuit.</p></fieldset>` : ''}
+      <fieldset><legend>Options</legend><div class="chips">${['0.75', '1', '1.25', '1.5'].map((v) => ch('scale', v, `× ${v.replace('.', ',')}`)).join('')}</div>
+        <label class="img-opt mt-1.5"><input type="checkbox" id="ov-bg" ${ov.bg ? 'checked' : ''}> Fond sombre (sinon transparent)</label></fieldset>
+    </div>
+    <div>
+      <p class="m-0 mb-2 text-[13px]">Dans OBS ou Streamlabs : <b>Sources › Navigateur</b>, colle le lien, largeur <b>${Math.round(w * Number(ov.scale))}</b>, hauteur <b>${Math.round(h * Number(ov.scale))}</b>. Les chiffres se rechargent tout seuls toutes les 2 minutes.</p>
+      <div class="flex gap-1.5"><input class="search ov-link" id="ov-url" type="text" readonly value="${esc(url)}"><button type="button" class="chip" id="ov-copy">Copier</button></div>
+      <iframe class="ov-frame" style="height:${Math.round(h * Number(ov.scale)) + 20}px" src="${esc(url)}${ov.bg ? '' : '&bg=1'}" title="Aperçu de l’overlay"></iframe>
+    </div>
+  </div>`, 'no-resize');
 }
 
 function cardOpts() {
@@ -843,13 +961,13 @@ function cardOpts() {
 function refreshCard() {
   const el = document.getElementById('img-card');
   if (!el) return;
-  if (!state.archive && (state.img.period !== 'profile' || state.img.mode !== 'all' || state.img.stacks !== '0')) {
+  if (!state.archive && (state.img.view !== 'ladder' || state.img.period !== 'profile' || state.img.mode !== 'all' || state.img.stacks !== '0')) {
     el.innerHTML = '<p class="p-3 text-[13px]">Chargement des matchs…</p>';
     loadArchive().then(refreshCard);
     return;
   }
   el.style.zoom = '';
-  el.innerHTML = renderCard(cardData(), cardOpts());
+  el.innerHTML = renderVisual();
   fitFrame(el);
   fitPreview();
   // Les images changent la largeur une fois chargées : on recadre ensuite.
@@ -890,7 +1008,7 @@ async function downloadCard() {
     const url = await window.htmlToImage.toPng(node, { pixelRatio: 2, cacheBust: true });
     const a = document.createElement('a');
     a.href = url;
-    a.download = `traphouse-${state.img.format !== 'auto' ? `${state.img.format}-` : ''}${new Date().toISOString().slice(0, 10)}.png`;
+    a.download = `traphouse-${state.img.view}-${state.img.format !== 'auto' ? `${state.img.format}-` : ''}${new Date().toISOString().slice(0, 10)}.png`;
     a.click();
     status.textContent = 'Image téléchargée.';
   } catch (e) {
@@ -966,6 +1084,8 @@ app.addEventListener('click', (e) => {
     renderHome();
     return;
   }
+  const ovSet = e.target.closest('[data-ov]');
+  if (ovSet) { state.ov[ovSet.dataset.ov] = ovSet.dataset.value; renderHome(); return; }
   if (e.target.closest('#ov-copy')) {
     const input = document.getElementById('ov-url');
     input.select();
@@ -979,6 +1099,8 @@ app.addEventListener('click', (e) => {
   const set = e.target.closest('[data-img-set]');
   if (set) {
     state.img[set.dataset.imgSet] = set.dataset.value;
+    // Changer de visuel ou de jeu change les réglages affichés : on redessine tout l'onglet.
+    if (set.dataset.imgSet === 'view' || set.dataset.imgSet === 'vgame') { renderHome(); return; }
     set.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === set));
     // Saison FACEIT → matchs FACEIT, saison Premier → matchs Premier.
     if (set.dataset.imgSet === 'period' && (set.dataset.value === 'faceit' || set.dataset.value === 'premier')) {
@@ -1015,7 +1137,10 @@ app.addEventListener('change', (e) => {
     refreshCard();
     return;
   }
-  if (t.id === 'ov-player') { state.overlay = t.value; renderHome(); return; }
+  if (t.dataset.imgPick) { state.img[t.dataset.imgPick] = t.value; refreshCard(); return; }
+  if (t.id === 'ov-player') { state.ov.who = t.value; renderHome(); return; }
+  if (t.id === 'ov-bg') { state.ov.bg = t.checked; renderHome(); return; }
+  if (t.id === 'ov-since') { state.ov.since = t.value; renderHome(); return; }
   if (t.dataset.imgSort) {
     state.img.sort = { ...state.img.sort, [t.dataset.imgSort]: t.value };
     refreshCard();

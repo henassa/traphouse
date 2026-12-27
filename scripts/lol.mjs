@@ -50,6 +50,17 @@ export async function fetchLol(config, previous, key, now) {
   const entries = (config.lol ?? []).map((e) => parseLolId(e, config.lolRegion)).filter(Boolean);
   const prevById = new Map((previous?.players ?? []).map((p) => [p.id, p]));
   const version = await ddragonVersion();
+  // Noms des champions (numéro → nom), chargés une fois et seulement si quelqu'un est en partie.
+  let champCache = null;
+  const champions = async () => {
+    if (champCache) return champCache;
+    champCache = {};
+    try {
+      const d = await (await fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/fr_FR/champion.json`, { signal: AbortSignal.timeout(15000) })).json();
+      for (const c of Object.values(d.data ?? {})) champCache[c.key] = { id: c.id, name: c.name };
+    } catch {}
+    return champCache;
+  };
   const sources = { ok: 0, failed: 0, error: null };
   const players = [];
   const matchCache = new Map();
@@ -83,7 +94,14 @@ export async function fetchLol(config, previous, key, now) {
         // Partie en cours (spectator-v5) : 404 = pas en jeu.
         const QUEUES = { 420: 'Solo/Duo', 440: 'Flex', 450: 'ARAM', 400: 'Normale', 430: 'Normale', 490: 'Partie rapide', 1700: 'Arena', 1900: 'URF' };
         const g = await riot(`https://${platform}.api.riotgames.com/lol/spectator/v5/active-games/by-summoner/${out.puuid}`, key).catch(() => null);
-        out.live = g?.gameId ? { queue: QUEUES[g.gameQueueConfigId] ?? 'Partie', start: g.gameStartTime ? new Date(g.gameStartTime).toISOString() : null } : null;
+        const mine = g?.participants?.find((x) => x.puuid === out.puuid);
+        const champ = mine ? (await champions())[String(mine.championId)] : null;
+        out.live = g?.gameId ? {
+          queue: QUEUES[g.gameQueueConfigId] ?? 'Partie',
+          start: g.gameStartTime ? new Date(g.gameStartTime).toISOString() : null,
+          champion: champ?.name ?? null,
+          icon: champ && version ? `https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${champ.id}.png` : null,
+        } : null;
         // Parties classées récentes pour le feed (match-v5) : seules les nouvelles sont demandées en détail.
         const ids = (await riot(`https://${regional}.api.riotgames.com/lol/match/v5/matches/by-puuid/${out.puuid}/ids?type=ranked&start=0&count=5`, key)) ?? [];
         const known = new Map((prev.recent ?? []).map((m) => [m.id, m]));

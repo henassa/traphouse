@@ -18,7 +18,7 @@
   { "url": "https://www.twitch.tv/elporco", "name": "Porco" }
 ],
   "players": [
-    { "steam64": "76561198329257038", "name": "wall" },
+    { "steam64": "76561198013210429", "name": "wall" },
     { "steam64": "76561198329257038", "name": "xeno" },
     { "steam64": "76561199010607370", "name": "Xafi" },
     { "steam64": "76561198372275494", "name": "XaGro" },
@@ -95,7 +95,6 @@
     { "steam64": "76561199053508275", "name": "Mika" },
     { "steam64": "76561198358392307", "name": "Azertyran" },
     { "steam64": "76561198250368148", "name": "Cactus Chaleur" },
-    { "steam64": "76561198110003516", "name": "Sevigna" },
     { "steam64": "76561198422715794", "name": "El Libanito" },
     { "steam64": "76561198933238576", "name": "Jupiter" },
     { "steam64": "76561198099317289", "name": "SONIC9ful" },
@@ -120,9 +119,7 @@
     { "riot": "sankara#6666", "name": "sankara" },
     { "riot": "lune33#0033", "name": "lune33" },
     { "riot": "puella magi vyia#lyst", "name": "vyia" },
-    { "riot": "nwrt#ouais", "name": "nwrt" },
     { "riot": "327369619NAUTXD#EUW", "name": "Nautilus" },
-    { "riot": "Syndra Sous BBL#85077", "name": "Zweely" },
     { "riot": "maaskyyy#PIEDS", "name": "MaasKyyy" },
     { "riot": "KAST#DONK", "name": "Ast" },
     { "riot": "in loving memory#mound", "name": "félix" },
@@ -130,7 +127,7 @@
     { "riot": "cécé#xel", "name": "cécé" },
     { "riot": "VBucks#1000", "name": "V.B" },
     { "riot": "BBLcosmicdivide#hera", "name": "CashC0w" },
-    { "riot": "Verveine#9318", "name": "Verveine" },
+    { "riot": "Verveininho#9318", "name": "Verveine" },
     { "riot": "Kenjint#stuck", "name": "Kenjint" },
     { "riot": "Jolyne#JOSTR", "name": "Jolyne", "region":"na"},
     { "riot": "apoïst mentality#KURD", "name": "didou" }
@@ -141,13 +138,10 @@
     { "riot": "Ulyxx3#9539", "name": "Ulyxx3" },
     { "riot": "Kerazim#EUW", "name": "Kerazim" },
     { "riot": "LIQUIDZ#0000", "name": "Liquidz" },
-    { "riot": "Aik0#zzzz", "name": "Sevigna" },
     { "riot": "327369619NAUTXD#EUW", "name": "Nautilus" },
     { "riot": "Syndra Sous BBL#85077", "name": "Zweely" },
     { "riot": "Kenjint#stuck", "name": "Kenjint" },
-    { "riot": "Jolyne#JOSTR", "name": "Jolyne" },
     { "riot": "maaskyyy#PIEDS", "name": "MaasKyyy" },
-    { "riot": "sheepcantdie#7207", "name": "sheepcantdie" },
     { "riot": "FTH Kassime#ZIZON", "name": "Kassime" },
     { "riot": "Lebeo#TLS", "name": "Aos Sith" }
     

@@ -8,10 +8,15 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <!--
-  Overlay pour OBS (source « Navigateur ») : overlay.html?player=Pseudo
-  Paramètres : player (pseudo, Steam ID ou Riot ID), game (cs, valorant, lol ; par défaut le premier trouvé),
-  bg=1 pour un fond sombre au lieu de transparent, demo pour les données de démonstration.
-  Les chiffres se rechargent toutes les 5 minutes (le site, lui, se met à jour toutes les 30 à 60 minutes).
+  Overlays pour OBS / Streamlabs (source « Navigateur »), fond transparent.
+  overlay.html?style=bar&player=Pseudo
+  style   : bar (bandeau complet), compact (rang seul), card (carte verticale), session (bilan de la session),
+            ticker (top 10 du Discord qui défile)
+  player  : pseudo, Steam ID ou Riot ID (pas pour ticker)
+  game    : cs, valorant, lol (par défaut : le premier jeu où le joueur est trouvé ; ticker : cs)
+  since   : début de la session (style=session), ex. 2026-12-27T18:00 ; par défaut : aujourd'hui
+  scale   : taille (0.5 à 2), bg=1 : fond sombre, demo : données de démonstration
+  Les chiffres se rechargent toutes les 2 minutes (le site lui-même se met à jour toutes les 30 à 60 minutes).
 -->
 <body class="overlay-page">
   <main id="ov"></main>
@@ -19,86 +24,127 @@
     import { esc, faceitBadge, fmt, premierBadge } from './js/ui.js';
     import { premierColor } from './js/ranks.js';
 
-    const params = new URLSearchParams(location.search);
-    const BASE = params.has('demo') ? 'demo/' : 'data/';
+    const q = new URLSearchParams(location.search);
+    const BASE = q.has('demo') ? 'demo/' : 'data/';
+    const STYLE = q.get('style') ?? 'bar';
     const root = document.getElementById('ov');
-    if (params.get('bg') === '1') document.body.classList.add('with-bg');
+    if (q.get('bg') === '1') document.body.classList.add('with-bg');
+    const scale = Math.min(2, Math.max(0.5, Number(q.get('scale')) || 1));
+    root.style.zoom = String(scale);
+
     const squash = (x) => String(x ?? '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
-    const want = squash(params.get('player'));
+    const want = squash(q.get('player'));
     const LOL_COLORS = { IRON: '#8a8a8a', BRONZE: '#b0764b', SILVER: '#aab4c0', GOLD: '#e5b84c', PLATINUM: '#4fb8a8', EMERALD: '#3fc36b', DIAMOND: '#6f8cff', MASTER: '#c45cff', GRANDMASTER: '#ff5555', CHALLENGER: '#f4d27a' };
+    const LOL_TIERS = Object.keys(LOL_COLORS);
     const VAL_COLORS = ['#8a8a8a', '#b0764b', '#aab4c0', '#e5b84c', '#4fb8c8', '#c084fc', '#3fc36b', '#e0566b', '#fff1a8'];
     const valColor = (t) => VAL_COLORS[Math.min(8, Math.max(0, Math.floor((t - 3) / 3)))];
     const sign = (n) => (n > 0 ? `<b class="up">+${fmt(n)}</b>` : n < 0 ? `<b class="down">−${fmt(-n)}</b>` : '<b class="muted">±0</b>');
-    const pic = (d, url) => (url && d.mirror?.[url] ? BASE + d.mirror[url] : url);
-    const av = (name, url) => (url ? `<img class="ov-av" src="${esc(url)}" alt="">` : `<span class="ov-av">${esc(name.slice(0, 2).toUpperCase())}</span>`);
-    const dayOf = (date, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(date);
+    const two = (v) => v.toFixed(2).replace('.', ',');
+    const dayOf = (d, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
+    const lolName = (s) => (LOL_TIERS.indexOf(s.tier) >= 7 ? s.tier.charAt(0) + s.tier.slice(1).toLowerCase() : `${s.tier.charAt(0) + s.tier.slice(1).toLowerCase()} ${s.division}`);
+    const get = (f) => fetch(`${BASE}${f}?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
-    function find(list, extra = () => []) {
-      if (!want) return null;
-      return list.find((p) => [p.name, p.id, p.steam64, p.riotId, ...extra(p)].some((x) => squash(x) === want)) ?? null;
+    // ——— Données d'un joueur, quel que soit le jeu ———
+    function find(d) {
+      const game = q.get('game');
+      const match = (list, extra = () => []) => list.find((p) => [p.name, p.id, p.steam64, p.riotId, ...extra(p)].some((x) => squash(x) === want));
+      if ((!game || game === 'cs')) { const p = match(d.players ?? [], (p) => [p.faceit?.nickname]); if (p) return { game: 'cs', p }; }
+      if ((!game || game === 'valorant')) { const p = match(d.valorant?.players ?? []); if (p) return { game: 'valorant', p }; }
+      if ((!game || game === 'lol')) { const p = match(d.lol?.players ?? []); if (p) return { game: 'lol', p }; }
+      return null;
     }
 
-    function today(d, p) {
+    function view(d, series, archive, hit) {
+      const { game, p } = hit;
       const tz = d.timezone ?? 'Europe/Zurich';
-      const day = dayOf(new Date(), tz);
-      return (p.matches ?? p.recent ?? []).filter((m) => dayOf(new Date(m.at), tz) === day);
-    }
-    const record = (ms) => (ms.length ? `${ms.filter((m) => m.result === 'W').length} V · ${ms.filter((m) => m.result === 'L').length} D` : 'pas encore de match');
+      const pic = (url) => (url && d.mirror?.[url] ? BASE + d.mirror[url] : url);
+      const photo = pic(game === 'valorant' ? p.card : p.avatar);
+      // Matchs de la session (depuis « since », sinon depuis minuit) d'après l'archive du site.
+      const since = q.get('since') ? new Date(q.get('since')).getTime() : new Date(`${dayOf(new Date(), tz)}T00:00:00`).getTime();
+      const arch = archive?.cs || archive?.valorant || archive?.lol ? archive : { cs: archive ?? {} };
+      const rows = (arch[game]?.[p.id] ?? []).filter((r) => r[1] * 1000 >= since);
+      const allRows = arch[game]?.[p.id] ?? [];
+      const w = rows.filter((r) => r[3] === 'W').length, l = rows.filter((r) => r[3] === 'L').length;
+      const k = rows.reduce((a, r) => a + (r[4] ?? 0), 0), dd = rows.reduce((a, r) => a + (r[5] ?? 0), 0);
+      const dots = (list) => `<span class="ov-dots">${list.slice(0, 5).reverse().map((r) => `<i class="d-${r[3] || 'X'}"></i>`).join('')}</span>`;
 
-    function csView(d, series, p) {
-      const tz = d.timezone ?? 'Europe/Zurich';
-      // Écart d'ELO depuis hier soir, d'après l'historique quotidien.
-      const s = series?.players?.[p.id];
-      const idx = (series?.dates ?? []).lastIndexOf(dayOf(new Date(Date.now() - 864e5), tz));
-      const before = idx >= 0 ? s?.elo?.[idx] : null;
-      const elo = p.faceit?.level && p.faceit?.elo ? p.faceit.elo : null;
-      const ms = today(d, p);
-      return `${av(p.name, pic(d, p.avatar))}
-        <div class="ov-name"><b>${esc(p.name)}</b><span>Counter-Strike 2</span></div>
-        <div class="ov-block">${elo ? `<span class="c-rank">${faceitBadge(p.faceit.level, 30)}<b class="ov-big">${fmt(elo)}</b></span>` : `<span class="muted">FACEIT ${p.faceit?.unranked ? 'non classé' : '—'}</span>`}
-          <span class="ov-sub">${elo && before ? `${sign(elo - before)} aujourd’hui` : 'FACEIT'}</span></div>
-        ${p.leetify?.premier ? `<div class="ov-block">${premierBadge(p.leetify.premier, premierColor(p.leetify.premier), 'big')}<span class="ov-sub">Premier</span></div>` : ''}
-        <div class="ov-block"><b>${record(ms)}</b><span class="ov-sub">aujourd’hui</span></div>`;
+      let rank = '', rankSub = '', delta = null;
+      if (game === 'cs') {
+        const elo = p.faceit?.level && p.faceit?.elo ? p.faceit.elo : null;
+        const s = series?.players?.[p.id]?.elo;
+        const idx = (series?.dates ?? []).lastIndexOf(dayOf(new Date(Date.now() - 864e5), tz));
+        const before = idx >= 0 ? s?.[idx] : null;
+        delta = elo && before ? elo - before : null;
+        rank = elo ? `<span class="c-rank">${faceitBadge(p.faceit.level, 30)}<b class="ov-big">${fmt(elo)}</b></span>` : `<b class="muted">FACEIT ${p.faceit?.unranked ? 'non classé' : '—'}</b>`;
+        rankSub = delta != null ? `${sign(delta)} aujourd’hui` : 'FACEIT';
+      } else if (game === 'valorant') {
+        const m = p.mmr;
+        rank = m?.tier ? `<span class="c-rank"><img class="rank-img" src="${BASE}valorant-tiers/${m.tier}.png" alt="" width="30" height="30" onerror="this.remove()"><b class="ov-big" style="color:${valColor(m.tier)}">${esc(m.tierName ?? '')}</b></span>` : '<b class="muted">Non classé</b>';
+        rankSub = m?.tier ? `${m.rr ?? 0} RR${m.lastChange ? ` · ${sign(m.lastChange)}` : ''}` : '';
+      } else {
+        const s = p.solo;
+        rank = s ? `<span class="c-rank"><img class="rank-img" src="img/lol/${s.tier}.png" alt="" style="height:30px;width:auto"><b class="ov-big" style="color:${LOL_COLORS[s.tier]}">${lolName(s)}</b></span>` : '<b class="muted">Non classé</b>';
+        rankSub = s ? `${s.lp} LP` : '';
+      }
+      const GAME = { cs: 'Counter-Strike 2', valorant: 'Valorant', lol: 'League of Legends' }[game];
+      const av = photo ? `<img class="ov-av" src="${esc(photo)}" alt="">` : `<span class="ov-av">${esc(p.name.slice(0, 2).toUpperCase())}</span>`;
+      const record = rows.length ? `<b><span class="up">${w} V</span> · <span class="down">${l} D</span></b>` : '<b class="muted">pas encore de match</b>';
+      const premier = game === 'cs' && p.leetify?.premier ? `<div class="ov-block">${premierBadge(p.leetify.premier, premierColor(p.leetify.premier), 'big')}<span class="ov-sub">Premier</span></div>` : '';
+
+      if (STYLE === 'compact') {
+        return `<div class="ov ov-compact">${rank}<span class="ov-sub">${rankSub}</span></div>`;
+      }
+      if (STYLE === 'card') {
+        return `<div class="ov ov-card">${av}<b class="ov-name-big">${esc(p.name)}</b><span class="ov-sub">${GAME}</span>
+          <div class="ov-card-rank">${rank}<span class="ov-sub">${rankSub}</span></div>
+          ${premier}
+          <div class="ov-card-row"><span class="ov-sub">Aujourd’hui</span>${record}</div>
+          <div class="ov-card-row"><span class="ov-sub">5 derniers</span>${dots(allRows)}</div></div>`;
+      }
+      if (STYLE === 'session') {
+        const kd = dd ? two(k / dd) : '—';
+        const rt = rows.filter((r) => r[7] != null);
+        const rating = rt.length ? rt.reduce((a, r) => a + r[7], 0) / rt.length / 100 : null;
+        return `<div class="ov ov-session"><span class="ov-tag">SESSION</span>${av}
+          <div class="ov-block"><b class="ov-big">${rows.length}</b><span class="ov-sub">match${rows.length > 1 ? 's' : ''}</span></div>
+          <div class="ov-block">${record}<span class="ov-sub">bilan</span></div>
+          <div class="ov-block"><b class="ov-big">${kd}</b><span class="ov-sub">K/D</span></div>
+          ${game !== 'valorant' && rating != null ? `<div class="ov-block"><b class="ov-big ${rating >= 0 || game === 'lol' ? 'up' : 'down'}">${game === 'lol' ? two(rating) : `${rating > 0 ? '+' : ''}${two(rating)}`}</b><span class="ov-sub">${game === 'lol' ? 'KDA' : 'rating'}</span></div>` : ''}
+          ${delta != null ? `<div class="ov-block">${sign(delta)}<span class="ov-sub">ELO</span></div>` : ''}
+          <div class="ov-block">${dots(rows.length ? rows : allRows)}<span class="ov-sub">derniers</span></div></div>`;
+      }
+      return `<div class="ov">${av}
+        <div class="ov-name"><b>${esc(p.name)}</b><span>${GAME}</span></div>
+        <div class="ov-block">${rank}<span class="ov-sub">${rankSub}</span></div>
+        ${premier}
+        <div class="ov-block">${record}<span class="ov-sub">aujourd’hui</span></div>
+        <div class="ov-block">${dots(allRows)}<span class="ov-sub">5 derniers</span></div></div>`;
     }
 
-    function valView(d, p) {
-      const m = p.mmr;
-      const ms = today(d, p);
-      return `${av(p.name, pic(d, p.card))}
-        <div class="ov-name"><b>${esc(p.name)}</b><span>Valorant</span></div>
-        <div class="ov-block">${m?.tier ? `<span class="c-rank"><img class="rank-img" src="${BASE}valorant-tiers/${m.tier}.png" alt="" width="30" height="30" onerror="this.remove()"><b class="ov-big" style="color:${valColor(m.tier)}">${esc(m.tierName ?? '')}</b></span>` : '<span class="muted">Non classé</span>'}
-          <span class="ov-sub">${m?.tier ? `${m.rr ?? 0} RR${m.lastChange ? ` · ${sign(m.lastChange)} au dernier match` : ''}` : ''}</span></div>
-        <div class="ov-block"><b>${record(ms)}</b><span class="ov-sub">aujourd’hui</span></div>`;
-    }
-
-    function lolView(d, p) {
-      const q = p.solo;
-      const name = q ? (['MASTER', 'GRANDMASTER', 'CHALLENGER'].includes(q.tier) ? q.tier.charAt(0) + q.tier.slice(1).toLowerCase() : `${q.tier.charAt(0) + q.tier.slice(1).toLowerCase()} ${q.division}`) : null;
-      const ms = today(d, p);
-      return `${av(p.name, pic(d, p.avatar))}
-        <div class="ov-name"><b>${esc(p.name)}</b><span>League of Legends</span></div>
-        <div class="ov-block">${q ? `<span class="c-rank"><img class="rank-img" src="img/lol/${q.tier}.png" alt="" style="height:30px;width:auto"><b class="ov-big" style="color:${LOL_COLORS[q.tier]}">${name}</b></span>` : '<span class="muted">Non classé</span>'}
-          <span class="ov-sub">${q ? `${q.lp} LP · ${Math.round((q.wins / Math.max(1, q.wins + q.losses)) * 100)} % de victoires` : 'Solo/Duo'}</span></div>
-        <div class="ov-block"><b>${record(ms)}</b><span class="ov-sub">aujourd’hui</span></div>`;
+    // Top 10 du Discord qui défile en boucle.
+    function ticker(d) {
+      const game = q.get('game') ?? 'cs';
+      let items = [];
+      if (game === 'cs') items = (d.players ?? []).filter((p) => p.faceit?.level && p.faceit?.elo).sort((a, b) => b.faceit.elo - a.faceit.elo).map((p) => [p.name, `${faceitBadge(p.faceit.level, 18)} ${fmt(p.faceit.elo)}`]);
+      if (game === 'valorant') items = (d.valorant?.players ?? []).filter((p) => p.mmr?.tier).sort((a, b) => (b.mmr.elo ?? 0) - (a.mmr.elo ?? 0)).map((p) => [p.name, `<b style="color:${valColor(p.mmr.tier)}">${esc(p.mmr.tierName ?? '')}</b> ${p.mmr.rr ?? 0} RR`]);
+      if (game === 'lol') items = (d.lol?.players ?? []).filter((p) => p.solo).sort((a, b) => (LOL_TIERS.indexOf(b.solo.tier) * 400 + b.solo.lp) - (LOL_TIERS.indexOf(a.solo.tier) * 400 + a.solo.lp)).map((p) => [p.name, `<b style="color:${LOL_COLORS[p.solo.tier]}">${lolName(p.solo)}</b> ${p.solo.lp} LP`]);
+      const line = items.slice(0, 10).map(([n, v], i) => `<span class="tk-item"><b class="accent">${i + 1}.</b> ${esc(n)} <span class="c-rank">${v}</span></span>`).join('');
+      const title = { cs: 'Counter-Strike 2', valorant: 'Valorant', lol: 'League of Legends' }[game];
+      return `<div class="ov ov-ticker"><span class="ov-tag">TOP 10 TRAPHOUSE · ${title}</span><div class="tk"><div class="tk-track">${line}${line}</div></div></div>`;
     }
 
     async function draw() {
       try {
-        const [d, series] = await Promise.all([
-          fetch(`${BASE}latest.json?t=${Date.now()}`).then((r) => r.json()),
-          fetch(`${BASE}series.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        ]);
-        const game = params.get('game');
-        const cs = (!game || game === 'cs') && find(d.players ?? [], (p) => [p.faceit?.nickname]);
-        const val = !cs && (!game || game === 'valorant') && find(d.valorant?.players ?? []);
-        const lol = !cs && !val && (!game || game === 'lol') && find(d.lol?.players ?? []);
-        root.innerHTML = `<div class="ov">${cs ? csView(d, series, cs) : val ? valView(d, val) : lol ? lolView(d, lol) : `<span class="muted">Joueur « ${esc(params.get('player') ?? '')} » introuvable</span>`}</div>`;
+        const [d, series, archive] = await Promise.all([get('latest.json'), get('series.json'), get('archive.json')]);
+        if (STYLE === 'ticker') { root.innerHTML = ticker(d); return; }
+        const hit = find(d);
+        root.innerHTML = hit ? view(d, series, archive, hit) : `<div class="ov"><span class="muted">Joueur « ${esc(q.get('player') ?? '')} » introuvable</span></div>`;
       } catch (e) {
         root.innerHTML = `<div class="ov"><span class="muted">Overlay indisponible (${esc(e.message)})</span></div>`;
       }
     }
     draw();
-    setInterval(draw, 5 * 60e3);
+    setInterval(draw, 2 * 60e3);
   </script>
 </body>
 </html>

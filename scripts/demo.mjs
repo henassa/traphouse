@@ -310,15 +310,35 @@ await writeAll(OUT, {
       const row = m.leetifyId && details[m.leetifyId]?.players.find((x) => x.steam64 === p.steam64);
       const r = row || m.fs || {};
       const rating = row?.rating ?? m.rating;
-      return [m.source === 'faceit' ? m.id : `l:${m.leetifyId ?? m.id}`, Math.floor(new Date(m.at).getTime() / 1000), SRC[m.source] ?? 'o', m.result ?? '', r.k ?? null, r.d ?? null, r.adr != null ? Math.round(r.adr) : null, typeof rating === 'number' ? Math.round((Math.abs(rating) <= 1 ? rating * 100 : rating) * 100) : null];
+      return [m.source === 'faceit' ? m.id : `l:${m.leetifyId ?? m.id}`, Math.floor(new Date(m.at).getTime() / 1000), SRC[m.source] ?? 'o', m.result ?? '', r.k ?? null, r.d ?? null, r.adr != null ? Math.round(r.adr) : null, typeof rating === 'number' ? Math.round((Math.abs(rating) <= 1 ? rating * 100 : rating) * 100) : null, r.k4 ?? null, r.k5 ?? null, m.map ?? null];
     });
   }
-  await writeFile(`${OUT}/archive.json`, JSON.stringify(archive));
+  // Valorant et LoL : quelques matchs joués ensemble (même identifiant) pour les stacks.
+  const vp = latest.valorant.players.filter((p) => p.recent?.length);
+  const lp = latest.lol.players.filter((p) => p.recent?.length);
+  for (let i = 0; i + 1 < vp.length; i += 2) vp[i + 1].recent.forEach((m, j) => { if (vp[i].recent[j]) { m.id = vp[i].recent[j].id; m.at = vp[i].recent[j].at; m.result = vp[i].recent[j].result; } });
+  for (let i = 0; i + 1 < lp.length; i += 2) lp[i + 1].recent.forEach((m, j) => { if (lp[i].recent[j]) { m.id = lp[i].recent[j].id; m.at = lp[i].recent[j].at; m.result = lp[i].recent[j].result; } });
+  const t = (iso) => Math.floor(new Date(iso).getTime() / 1000);
+  const full = {
+    cs: archive,
+    valorant: Object.fromEntries(latest.valorant.players.map((p) => [p.id, (p.recent ?? []).map((m) => [`v:${m.id}`, t(m.at), 'c', m.result, m.k, m.d, m.acs, null, null, null, m.map])])),
+    lol: Object.fromEntries(latest.lol.players.map((p) => [p.id, (p.recent ?? []).map((m) => [`o:${m.id}`, t(m.at), m.queue === 'flex' ? 'x' : 's', m.result, m.k, m.d, m.cs, m.d ? Math.round(((m.k + m.a) / m.d) * 100) : (m.k + m.a) * 100, m.multi === 'QUADRAKILL' ? 1 : 0, m.multi === 'PENTAKILL' ? 1 : 0, m.champion])])),
+  };
+  // Quelques groupes réguliers pour la démo des stacks (un trio et un duo par jeu).
+  const squad = (game, ids, n, mk) => { for (let j = 0; j < n; j++) { const at = t(new Date(now.getTime() - (j + 1) * 1.7 * 864e5).toISOString()); const res = rand() < 0.6 ? 'W' : 'L'; for (const id of ids) (full[game][id] ??= []).push(mk(`${game}-sq-${ids.join('')}-${j}`, at, res)); } };
+  const cs = latest.players.map((p) => p.id), va = latest.valorant.players.map((p) => p.id), lo = latest.lol.players.map((p) => p.id);
+  const MAPS = ['Mirage', 'Inferno', 'Nuke', 'Ancient', 'Anubis', 'Dust2', 'Train'];
+  const csRow = (k, at, r) => [k, at, 'p', r, Math.round(between(10, 28)), Math.round(between(10, 20)), Math.round(between(60, 110)), Math.round(between(-400, 600)), rand() < 0.15 ? 1 : 0, rand() < 0.04 ? 1 : 0, MAPS[Math.abs(k.length + at) % MAPS.length]];
+  squad('cs', cs.slice(0, 3), 7, csRow); squad('cs', cs.slice(3, 5), 5, csRow); squad('cs', cs.slice(5, 10), 4, csRow);
+  squad('valorant', va.slice(0, 3), 5, (k, at, r) => [k, at, 'c', r, Math.round(between(10, 28)), Math.round(between(10, 20)), Math.round(between(150, 300)), null, null, null, 'Ascent']);
+  squad('valorant', va.slice(3, 5), 4, (k, at, r) => [k, at, 'c', r, Math.round(between(10, 28)), Math.round(between(10, 20)), Math.round(between(150, 300)), null, null, null, 'Ascent']);
+  squad('lol', lo.slice(0, 2), 6, (k, at, r) => [k, at, 's', r, Math.round(between(2, 12)), Math.round(between(1, 8)), Math.round(between(120, 260)), Math.round(between(150, 600)), 0, 0, 'Ahri']);
+  await writeFile(`${OUT}/archive.json`, JSON.stringify(full));
   latest.seasons = { faceit: '2026-12-09', premier: '2026-07-09' };
   latest.ingame = [
-    { name: latest.players[2].name, avatar: latest.players[2].avatar, game: 'Counter-Strike 2', url: '#' },
-    { name: latest.players[6].name, avatar: latest.players[6].avatar, game: 'Counter-Strike 2', url: '#' },
-    { name: latest.lol.players[0].name, avatar: latest.lol.players[0].avatar, game: 'League of Legends', detail: 'Solo/Duo', since: new Date(now.getTime() - 18 * 60e3).toISOString(), url: '#' },
+    { game: 'cs', name: latest.players[2].name, avatar: latest.players[2].avatar, detail: `FACEIT ${latest.players[2].faceit?.elo ?? ''}`, url: '#' },
+    { game: 'cs', name: latest.players[6].name, avatar: latest.players[6].avatar, detail: null, url: '#' },
+    { game: 'lol', name: latest.lol.players[0].name, avatar: latest.lol.players[0].avatar, detail: 'Solo/Duo · Ahri', icon: null, since: new Date(now.getTime() - 18 * 60e3).toISOString(), url: '#' },
   ];
   latest.server = { name: 'TRAPHOUSE', icon: null, members: 412, online: 87, url: 'https://discord.com/invite/trvphouse', updatedAt: latest.generatedAt };
   await writeFile(`${OUT}/latest.json`, JSON.stringify(latest) + '\n');

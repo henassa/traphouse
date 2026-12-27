@@ -7,9 +7,50 @@
   <link rel="icon" href="icon-32.png" sizes="32x32" type="image/png">
   <link rel="stylesheet" href="vgui.css">
   <link rel="stylesheet" href="app.css">
-  <script type="module" src="js/card.js"></script>
 </head>
+<!--
+  Visuel capturé par le workflow « Classement Discord » : le classement à 20:00, et le récap du mois
+  précédent le 1er du mois (?view=recap). Paramètres : demo, top, layout=tall, games=cs,lol
+-->
 <body class="card-page">
   <main id="card"></main>
+  <script type="module">
+    import { renderCard, waitImages } from './js/cardview.js';
+    import { recap } from './js/visuals.js';
+
+    const params = new URLSearchParams(location.search);
+    const BASE = params.has('demo') ? 'demo/' : 'data/';
+    const root = document.getElementById('card');
+    const get = (f) => fetch(`${BASE}${f}`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
+    try {
+      const data = await get('latest.json');
+      if (params.get('view') === 'recap') {
+        // Mois précédent (du 1er au 1er).
+        const n = new Date();
+        const from = new Date(n.getFullYear(), n.getMonth() - 1, 1), to = new Date(n.getFullYear(), n.getMonth(), 1);
+        const [archive, series] = await Promise.all([get('archive.json'), get('series.json')]);
+        const games = archive?.cs || archive?.valorant || archive?.lol ? archive : { cs: archive ?? {} };
+        const label = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(from);
+        root.innerHTML = recap({
+          data, series, base: BASE, range: { from: from.getTime(), to: to.getTime(), label },
+          rows: (game, id) => (games[game]?.[id] ?? []).filter((r) => r[1] * 1000 >= from.getTime() && r[1] * 1000 < to.getTime()),
+        }, { base: BASE });
+      } else {
+        root.innerHTML = renderCard(data, {
+          base: BASE,
+          top: Number(params.get('top')) || 10,
+          layout: params.get('layout') === 'tall' ? 'tall' : 'wide',
+          games: params.get('games')?.split(',') ?? undefined,
+        });
+      }
+      await waitImages(root);
+      // Le workflow attend ce signal (images chargées) avant la capture.
+      document.body.dataset.ready = '1';
+    } catch (e) {
+      root.textContent = `Erreur : ${e.message}`;
+      document.body.dataset.ready = 'error';
+    }
+  </script>
 </body>
 </html>
