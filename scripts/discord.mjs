@@ -185,7 +185,7 @@ async function postFromSite() {
     const { chromium } = await import('playwright-core');
     const browser = await chromium.launch({ channel: 'chrome' });
     try {
-      const page = await browser.newPage({ viewport: { width: 1240, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+      const page = await browser.newPage({ viewport: { width: 1240, height: 900 }, deviceScaleFactor: 3, colorScheme: 'dark' });
       await page.goto(`${site}card.html?t=${Date.now()}${query ? `&${query}` : ''}`, { waitUntil: 'networkidle', timeout: 30000 });
       await page.waitForSelector('body[data-ready="1"]', { timeout: 20000 });
       return await (await page.$('#card .card-root')).screenshot({ type: 'png' });

@@ -204,7 +204,9 @@ export function wrapCard(inner, opts = {}) {
     ${inner}
   </div>`;
   const f = FORMATS[format];
-  if (!f?.w) return root;
+  const zoom = Number(opts.zoom) || 1;
+  // Format libre agrandi : même visuel, tout en plus grand (texte, photos, emblèmes).
+  if (!f?.w) return zoom > 1 ? `<div class="card-frame card-zoom" data-zoom="${zoom}"><div class="card-fit">${root}</div></div>` : root;
   // Cadre de taille fixe : le contenu est centré, puis réduit ou agrandi par fitFrame() pour le remplir.
   return `<div class="card-frame" style="width:${f.w}px;height:${f.h}px"><div class="card-fit">${root}</div></div>`;
 }
@@ -216,8 +218,15 @@ export function fitFrame(container) {
   const fit = frame.querySelector('.card-fit');
   const root = frame.querySelector('.card-root');
   fit.style.transform = '';
-  const pad = 40;
-  const scale = Math.min((frame.clientWidth - pad * 2) / root.offsetWidth, (frame.clientHeight - pad * 2) / root.offsetHeight, 2);
+  if (frame.classList.contains('card-zoom')) {
+    const z = Number(frame.dataset.zoom) || 1;
+    frame.style.width = `${root.offsetWidth * z}px`;
+    frame.style.height = `${root.offsetHeight * z}px`;
+    fit.style.transform = `scale(${z})`;
+    return;
+  }
+  const pad = 30;
+  const scale = Math.min((frame.clientWidth - pad * 2) / root.offsetWidth, (frame.clientHeight - pad * 2) / root.offsetHeight, 3);
   const x = (frame.clientWidth - root.offsetWidth * scale) / 2;
   const y = (frame.clientHeight - root.offsetHeight * scale) / 2;
   fit.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;

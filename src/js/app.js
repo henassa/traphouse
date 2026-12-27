@@ -78,7 +78,7 @@ const state = {
   page: ({ '#calendrier': 'calendar', '#feed': 'feed', '#images': 'images' })[location.hash] ?? 'ladder',
   game: location.hash === '#valorant' ? 'val' : location.hash === '#lol' ? 'lol' : 'cs',
   feedGame: 'all',
-  img: { games: ['cs', 'valorant', 'lol'], top: '10', split: '1', format: 'auto', layout: 'wide', title: 'TRAPHOUSE', subtitle: '', arrows: true, sort: {}, columns: {}, period: 'profile', mode: 'all', stacks: '0', stackGame: 'cs', view: 'ladder', player: '', a: '', b: '', month: 'this', vgame: 'cs', metric: 'elo', count: '5' },
+  img: { games: ['cs', 'valorant', 'lol'], top: '10', split: '1', format: 'auto', layout: 'wide', title: 'TRAPHOUSE', subtitle: '', arrows: true, sort: {}, columns: {}, period: 'profile', mode: 'all', stacks: '0', stackGame: 'cs', view: 'ladder', zoom: '1', quality: '3', player: '', a: '', b: '', month: 'this', vgame: 'cs', metric: 'elo', count: '5' },
   archive: null,
   bundle: null,
   lolSort: 'solo',
@@ -858,6 +858,10 @@ function imagesPage() {
         ${controls}
         <fieldset><legend>Format</legend>
           <div class="chips">${Object.entries(FORMATS).map(([k, f]) => chip('format', k, f.label, o.format)).join('')}</div>
+          ${o.format === 'auto' ? `<span class="img-sub">Taille du visuel</span><div class="chips">${[['1', 'Normale'], ['1.5', 'Grande'], ['2', 'Très grande']].map(([k, l]) => chip('zoom', k, l, o.zoom)).join('')}</div>` : ''}
+          <span class="img-sub">Définition du PNG</span>
+          <div class="chips">${[['2', '× 2'], ['3', '× 3 (HD)'], ['4', '× 4']].map(([k, l]) => chip('quality', k, l, o.quality)).join('')}</div>
+          <p class="img-hint" id="img-size"></p>
           ${o.view === 'ladder' ? `<span class="img-sub">Disposition des jeux</span><div class="chips">${chip('layout', 'wide', 'Côte à côte', o.layout)}${chip('layout', 'tall', 'Les uns sous les autres', o.layout)}</div>` : ''}
         </fieldset>
         <fieldset><legend>Textes</legend>
@@ -971,7 +975,16 @@ function refreshCard() {
   fitFrame(el);
   fitPreview();
   // Les images changent la largeur une fois chargées : on recadre ensuite.
-  waitImages(el).then(() => { el.style.zoom = ''; fitFrame(el); fitPreview(); });
+  waitImages(el).then(() => { el.style.zoom = ''; fitFrame(el); fitPreview(); showSize(); });
+}
+
+// Taille réelle du PNG téléchargé (en pixels), affichée sous les réglages.
+function showSize() {
+  const node = document.getElementById('img-card')?.firstElementChild;
+  const out = document.getElementById('img-size');
+  if (!node || !out) return;
+  const q = Number(state.img.quality) || 3;
+  out.textContent = `Image téléchargée : ${fmt(node.offsetWidth * q)} × ${fmt(node.offsetHeight * q)} pixels.`;
 }
 
 // L'aperçu est réduit pour tenir dans la page ; l'image téléchargée garde sa taille réelle.
@@ -1005,7 +1018,7 @@ async function downloadCard() {
     await waitImages(node);
     holder.style.zoom = '';
     fitFrame(holder);
-    const url = await window.htmlToImage.toPng(node, { pixelRatio: 2, cacheBust: true });
+    const url = await window.htmlToImage.toPng(node, { pixelRatio: Number(state.img.quality) || 3, cacheBust: true });
     const a = document.createElement('a');
     a.href = url;
     a.download = `traphouse-${state.img.view}-${state.img.format !== 'auto' ? `${state.img.format}-` : ''}${new Date().toISOString().slice(0, 10)}.png`;
@@ -1100,7 +1113,7 @@ app.addEventListener('click', (e) => {
   if (set) {
     state.img[set.dataset.imgSet] = set.dataset.value;
     // Changer de visuel ou de jeu change les réglages affichés : on redessine tout l'onglet.
-    if (set.dataset.imgSet === 'view' || set.dataset.imgSet === 'vgame') { renderHome(); return; }
+    if (set.dataset.imgSet === 'view' || set.dataset.imgSet === 'vgame' || set.dataset.imgSet === 'format') { renderHome(); return; }
     set.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === set));
     // Saison FACEIT → matchs FACEIT, saison Premier → matchs Premier.
     if (set.dataset.imgSet === 'period' && (set.dataset.value === 'faceit' || set.dataset.value === 'premier')) {
