@@ -49,6 +49,9 @@ async function fetchMmr(p, key) {
     peakTier: d.peak?.tier?.id ?? null,
     peakName: d.peak?.tier?.name ?? null,
     peakSeason: d.peak?.season?.short ?? null,
+    // Parties et victoires de la saison en cours (dernier acte de la liste « seasonal »).
+    seasonGames: d.seasonal?.at(-1)?.games ?? null,
+    seasonWins: d.seasonal?.at(-1)?.wins ?? null,
   };
 }
 

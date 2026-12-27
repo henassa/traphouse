@@ -255,6 +255,10 @@ await writeAll(OUT, {
       m.fs = { k, d: Math.round(between(10, 22)), a: Math.round(between(2, 9)), adr: Math.round(between(55, 115)), hs: Math.round(between(30, 65)), k3: rand() < 0.3 ? 1 : 0, k4: rand() < 0.12 ? 1 : 0, k5: rand() < 0.03 ? 1 : 0, rating: Math.round(between(0.6, 1.6) * 100) / 100 };
     }
   }
+  // Placements de saison FACEIT et parties de l'acte Valorant.
+  const unr = latest.players.find((p) => p.faceit?.unranked);
+  if (unr) unr.faceit.placement = 4;
+  for (const p of latest.valorant.players) if (p.mmr?.tier) { p.mmr.seasonGames = Math.round(between(8, 140)); p.mmr.seasonWins = Math.round(p.mmr.seasonGames * between(0.4, 0.6)); }
   const VAL_MAPS = ['Ascent', 'Bind', 'Haven', 'Lotus', 'Split', 'Sunset', 'Pearl'];
   const AGENTS = ['Jett', 'Reyna', 'Omen', 'Sova', 'Killjoy', 'Raze', 'Clove', 'Skye'];
   for (const p of latest.valorant.players) {

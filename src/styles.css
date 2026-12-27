@@ -192,16 +192,19 @@
   /* Image du classement pour Discord (card.html) : largeur fixe, capturée par le workflow. */
   body.card-page { margin: 0; padding: 0; }
   main#card { width: max-content; max-width: none; margin: 0; padding: 0; }
-  .card-root { box-sizing: border-box; padding: 18px; background: #3e4637; font-family: "Trebuchet MS", "Verdana", sans-serif; }
-  @media (prefers-color-scheme: dark) { .card-root { background: #080808; } }
-  .card-root.wide { width: calc(var(--cols) * 400px + (var(--cols) - 1) * 12px + 36px); }
-  .card-root.tall { width: 480px; }
+  .card-root { box-sizing: border-box; width: max-content; padding: 18px; background: #3e4637; font-family: "Trebuchet MS", "Verdana", sans-serif; }
+  @media (prefers-color-scheme: dark) { .card-root, .card-frame { background: #080808; } }
+  .card-frame { position: relative; overflow: hidden; background: #3e4637; }
+  .card-fit { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .card-fit .card-root { background: transparent; }
+  .card-parts { display: flex; gap: 8px; align-items: flex-start; }
   .card-head { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
   .card-head h1 { margin: 0; font-size: 22px; letter-spacing: 3px; }
   .card-head p { margin: 2px 0 0; font-size: 13px; }
-  .card-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .card-grid { display: flex; gap: 12px; align-items: flex-start; }
+  .card-root.tall .card-grid { flex-direction: column; }
   .card-win { margin: 0 !important; width: auto !important; min-width: 0 !important; max-width: none !important; }
-  table.card-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+  table.card-table { border-collapse: collapse; font-size: 13px; table-layout: fixed; }
   table.card-table th { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; padding: 6px 4px; opacity: 0.6; text-align: center; }
   table.card-table td { height: 36px; padding: 0 4px; text-align: center; white-space: nowrap; }
   table.card-table .c-who { text-align: left; overflow: hidden; }
@@ -217,10 +220,20 @@
   a.ext:hover { text-decoration: underline; }
   a.who-link { display: block; }
 
-  /* Mise en page : contenu + colonne de droite (Discord, semaine) sur grand écran, en dessous sur mobile. */
-  .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
-  @media (min-width: 1040px) { .layout { grid-template-columns: minmax(0, 1fr) 280px; } .side { position: sticky; top: 52px; } }
-  .main-col { min-width: 0; }
+  /* Mise en page : Discord et lives à gauche, contenu au centre, semaine et stats à droite.
+     Écran moyen : une seule colonne latérale à droite. Mobile : tout empilé, le contenu d'abord. */
+  .layout { display: grid; gap: 10px; align-items: start; grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "left" "right"; }
+  .main-col { grid-area: main; min-width: 0; }
+  .side-l { grid-area: left; }
+  .side-r { grid-area: right; }
+  @media (min-width: 980px) {
+    .layout { grid-template-columns: minmax(0, 1fr) 280px; grid-template-areas: "main left" "main right"; grid-template-rows: auto 1fr; }
+  }
+  @media (min-width: 1360px) {
+    .app { max-width: 1560px; }
+    .layout { grid-template-columns: 250px minmax(0, 1fr) 290px; grid-template-areas: "left main right"; grid-template-rows: auto; }
+    .side { position: sticky; top: 52px; max-height: calc(100vh - 60px); overflow-y: auto; scrollbar-width: thin; }
+  }
   .side .window { margin-bottom: 10px; }
 
   /* Encart Discord */
@@ -239,37 +252,63 @@
   ul.wk li:last-child { border-bottom: 0; }
   .wk-label { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--accent); }
 
-  /* Feed façon réseau social */
-  .feed-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
-  .chip { padding: 4px 12px; font: inherit; font-size: 12px; font-weight: bold; color: inherit; background: var(--primary-light); border: 1px solid; border-color: var(--shade-light) var(--shade-dark) var(--shade-dark) var(--shade-light); cursor: pointer; }
+  /* Feed façon réseau social : une carte par match, couleur du jeu sur le côté. */
+  .feed-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+  .chip { padding: 5px 12px; font: inherit; font-size: 12px; font-weight: bold; color: inherit; background: var(--primary-light); border: 1px solid; border-color: var(--shade-light) var(--shade-dark) var(--shade-dark) var(--shade-light); cursor: pointer; }
   .chip.on { color: var(--accent-hover, var(--accent)); background: var(--primary-dark); border-color: var(--shade-dark) var(--shade-light) var(--shade-light) var(--shade-dark); }
-  .feed-bar .feed-toggle { margin: 0 0 0 auto; font-size: 12px; }
-  .feed-list { display: grid; gap: 10px; max-width: 640px; margin: 0 auto; }
-  .post { background: var(--primary-dark); border: 1px solid; border-color: var(--shade-dark) var(--shade-light) var(--shade-light) var(--shade-dark); padding: 12px 14px; }
-  .post-hl { box-shadow: inset 3px 0 0 var(--accent); }
-  .post-head { display: flex; align-items: center; gap: 10px; }
-  .post-who { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; }
-  .post-tag { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.6; }
-  .post-thumb { width: 40px; height: 40px; object-fit: cover; border: 1px solid var(--shade-dark); }
-  .post-hl-label { display: inline-block; margin: 10px 0 0; padding: 2px 8px; font-size: 11px; font-weight: bold; letter-spacing: 1.5px; color: var(--primary-dark); background: var(--accent); }
-  .post-text { margin: 8px 0 0; font-size: 15px; line-height: 1.4; }
-  .post-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; margin: 10px 0 0; }
-  .stat { padding: 6px 8px; background: var(--primary); border: 1px solid var(--shade-dark); text-align: center; }
-  .stat b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
-  .stat span { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.6; }
-  .post-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 12px; }
-  .post-link { margin-left: auto; text-decoration: none; }
+  .chip-n { margin-left: 4px; padding: 0 5px; font-size: 11px; background: #0005; }
+  .feed-list { display: grid; gap: 12px; max-width: 760px; margin: 0 auto; }
+  .feed-list > *, .post { min-width: 0; }
+  .post { --g: var(--accent); position: relative; padding: 12px 14px 12px 18px; background: linear-gradient(90deg, color-mix(in srgb, var(--g) 10%, transparent), transparent 40%), var(--primary-dark); border: 1px solid; border-color: var(--shade-dark) var(--shade-light) var(--shade-light) var(--shade-dark); }
+  .post::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--g); }
+  .post.g-cs { --g: #de9b35; }
+  .post.g-valorant { --g: #ff4655; }
+  .post.g-lol { --g: #c89b3c; }
+  .post-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+  .post-game { font-weight: bold; letter-spacing: 1px; text-transform: uppercase; color: var(--g); }
+  .post-mode { opacity: 0.75; }
+  .post-time { margin-left: auto; opacity: 0.6; }
+  .post-score { display: flex; align-items: center; gap: 12px; margin: 10px 0 8px; }
+  .res { padding: 3px 10px; font-size: 12px; font-weight: bold; letter-spacing: 1.5px; text-transform: uppercase; }
+  .res-W { color: #0c1a05; background: var(--up); }
+  .res-L { color: #fff; background: var(--down); }
+  .res-T, .res-X { background: var(--primary-light); }
+  .sc { display: inline-flex; align-items: baseline; gap: 6px; font-size: 24px; font-weight: bold; font-variant-numeric: tabular-nums; line-height: 1; }
+  .sc span { opacity: 0.5; font-size: 18px; }
+  .post-link { margin-left: auto; font-size: 12px; text-decoration: none; white-space: nowrap; }
   .post-link:hover { text-decoration: underline; }
+  .post-players { display: grid; gap: 1px; background: var(--shade-dark); border: 1px solid var(--shade-dark); }
+  .pp { display: grid; grid-template-columns: auto minmax(90px, 1fr) auto auto auto; align-items: center; gap: 10px; padding: 7px 10px; background: var(--primary); }
+  .pp-who { min-width: 0; line-height: 1.25; font-size: 14px; }
+  .pp-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-sub { display: block; font-size: 11px; opacity: 0.65; }
+  .pp-icon { width: 30px; height: 30px; object-fit: cover; border: 1px solid var(--shade-dark); }
+  .pp-stats { display: flex; gap: 14px; }
+  .pp-stat { display: flex; flex-direction: column; align-items: center; min-width: 44px; line-height: 1.15; }
+  .pp-stat b { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .pp-stat i { font-style: normal; font-size: 9px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.55; }
+  .pp-badge { justify-self: end; min-width: 0; }
+  @media (max-width: 620px) {
+    .pp { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 6px; }
+    .pp-icon { grid-column: 3; grid-row: 1; }
+    .pp-stats { grid-column: 1 / -1; justify-content: space-between; gap: 6px; }
+    .pp-badge { grid-column: 1 / -1; justify-self: start; }
+    .sc { font-size: 20px; }
+  }
 
   /* Générateur d'images */
   .img-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  @media (min-width: 760px) { .img-tool { grid-template-columns: 230px minmax(0, 1fr); } }
+  @media (min-width: 760px) { .img-tool { grid-template-columns: 260px minmax(0, 1fr); } }
   .img-form fieldset { margin: 0 0 10px; padding: 6px 8px 8px; border: 1px solid var(--shade-dark); }
   .img-form legend { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--accent); padding: 0 4px; }
   .img-opt { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 3px 0; }
   .img-preview { overflow: hidden; padding: 0; }
   .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 3px 0; }
   .img-num { width: 64px !important; margin: 0 !important; }
+  .img-form fieldset.off .img-cols, .img-form fieldset.off .img-sort { opacity: 0.4; pointer-events: none; }
+  .img-cols { display: grid; grid-template-columns: 1fr 1fr; column-gap: 6px; }
+  .img-cols .img-opt { font-size: 12px; margin: 2px 0; }
+  .img-sub { display: block; margin: 8px 0 2px; font-size: 11px; opacity: 0.7; }
   .img-sort { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 6px; font-size: 12px; margin: 4px 0; }
   .img-sort select { width: 100%; min-width: 0; font: inherit; font-size: 12px; }
   #img-card { width: max-content; }
@@ -294,7 +333,14 @@
   .live-txt { font-size: 11px; letter-spacing: 1px; color: #ff5b57; }
   .st-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-  /* Le groupe : moyennes et courbes */
+  /* Statistiques du Discord, une section par jeu */
+  .st-sec { margin: 0 0 10px; }
+  .st-sec:last-child { margin-bottom: 0; }
+  .st-h { margin: 0 0 6px; padding: 3px 6px; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--accent); background: var(--primary-dark); }
+  .gb-label { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.75; }
+  .gb-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 8px; }
+  .gb-row > .text-\[11px\] { flex-basis: 100%; }
+  /* (anciens styles « Le groupe » conservés ci-dessous) */
   .gb { padding: 8px 0; border-bottom: 1px solid var(--shade-dark); }
   .gb:last-child { border-bottom: 0; padding-bottom: 0; }
   .gb:first-child { padding-top: 0; }

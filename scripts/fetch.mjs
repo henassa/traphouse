@@ -56,6 +56,10 @@ const mapLabel = (name = '') =>
 
 // FACEIT
 
+// Début de la saison FACEIT en cours (players.json : "faceitSeason": "AAAA-MM-JJ"). Saison 10 : 9 décembre 2026.
+let FACEIT_SEASON = new Date('2026-12-09T00:00:00Z');
+const PLACEMENTS = 10;
+
 async function fetchFaceit(player) {
   const auth = { Authorization: `Bearer ${FACEIT_KEY}` };
   const base = 'https://open.faceit.com/data/v4';
@@ -68,13 +72,26 @@ async function fetchFaceit(player) {
   const cs2 = profile.games?.cs2;
   // Compte FACEIT sans niveau CS2 (jamais classé, ou en placement après un reset de saison) :
   // affiché « Non classé », et son ELO par défaut (0 ou 1000) n'est pas pris en compte.
-  const unranked = !cs2 || !cs2.skill_level || !cs2.faceit_elo;
+  let unranked = !cs2 || !cs2.skill_level || !cs2.faceit_elo;
 
   const from = Math.floor(Date.now() / 1000) - 35 * 86400;
   const history = await getJson(
     `${base}/players/${profile.player_id}/history?game=cs2&from=${from}&limit=50`,
     { headers: auth, gap: 250 },
   );
+
+  // Début de saison FACEIT : chacun repart en placement (10 matchs). Pendant ce temps l'API renvoie encore
+  // le niveau et l'ELO de la saison d'avant : on compte les matchs de matchmaking joués depuis le début de
+  // saison, et sous les 10 le joueur est « Non classé (x/10) ».
+  let placement = null;
+  if (!unranked && FACEIT_SEASON) {
+    const since = Math.floor(FACEIT_SEASON.getTime() / 1000);
+    const season = await getJson(`${base}/players/${profile.player_id}/history?game=cs2&from=${since}&limit=20`, { headers: auth, gap: 250 }).catch(() => null);
+    if (season) {
+      const played = (season.items ?? []).filter((m) => (m.competition_type ?? 'matchmaking') === 'matchmaking' && (m.status === 'finished' || m.finished_at)).length;
+      if (played < PLACEMENTS) { unranked = true; placement = played; }
+    }
+  }
 
   // Stats FACEIT des derniers matchs (kills, ADR, multi-kills, FACEIT Rating) : feed et colonne « FACEIT Rating ».
   const stats = await getJson(`${base}/players/${profile.player_id}/games/cs2/stats?offset=0&limit=30`, { headers: auth, gap: 250 }).catch(() => null);
@@ -132,6 +149,7 @@ async function fetchFaceit(player) {
       elo: unranked ? null : cs2.faceit_elo,
       level: unranked ? null : cs2.skill_level,
       unranked,
+      placement,
       rating: faceitRating,
       ratingMatches: ratings.length,
       url: `https://www.faceit.com/fr/players/${profile.nickname}`,
@@ -384,6 +402,8 @@ function updateSeries(series, today, players) {
 
 async function main() {
   const config = await readJson(join(ROOT, 'players.json'));
+  if (config.faceitSeason === false) FACEIT_SEASON = null;
+  else if (config.faceitSeason && !Number.isNaN(new Date(config.faceitSeason).getTime())) FACEIT_SEASON = new Date(config.faceitSeason);
   if (!config?.players?.length) throw new Error('players.json est vide ou illisible');
 
   const previous = await loadPublished('latest.json', { players: [] });
