@@ -10,9 +10,15 @@
   { "url": "https://www.twitch.tv/3273696191783", "name": "Nautilus" },
   { "url": "https://www.twitch.tv/davyy_y", "name": "Davy" },
   { "url": "https://www.twitch.tv/katkame", "name": "Katkame" },
-  { "url": "https://www.twitch.tv/henassa", "name": "Didou" }
+  { "url": "https://www.twitch.tv/konaiesque", "name": "Konai" },
+  { "url": "https://www.twitch.tv/abwii", "name": "abwi" },
+  { "url": "https://www.twitch.tv/xenofacile", "name": "xeno" },
+  { "url": "https://www.twitch.tv/liquidz_l9", "name": "Liquidz" },
+  { "url": "https://www.twitch.tv/mikqcs", "name": "Mika" },
+  { "url": "https://www.twitch.tv/elporco", "name": "Porco" }
 ],
   "players": [
+    { "steam64": "76561198329257038", "name": "wall" },
     { "steam64": "76561198329257038", "name": "xeno" },
     { "steam64": "76561199010607370", "name": "Xafi" },
     { "steam64": "76561198372275494", "name": "XaGro" },
@@ -53,7 +59,7 @@
     { "steam64": "76561198391827654", "name": "Elya" },
     { "steam64": "76561198409214986", "name": "elfosoo" },
     { "steam64": "76561199100423262", "name": "Sasha" },
-    { "steam64": "76561198119141964", "name": "Colevag" },
+    { "steam64": "76561198180431419", "name": "sharko" },
     { "steam64": "76561199054204778", "name": "Charlon" },
     { "steam64": "76561198223273952", "name": "NaturalSelectixn" },
     { "steam64": "76561198834504716", "name": "preveen" },
@@ -61,7 +67,8 @@
     { "steam64": "76561198040404351", "name": "Aymenito" },
     { "steam64": "76561198964879287", "name": "Aurèle" },
     { "steam64": "76561198008039153", "name": "aspppen" },
-    { "steam64": "76561198118146069", "name": "lune" },
+    { "steam64": "76561198118146069", "name": "lune33" },
+    { "steam64": "76561199544004083", "name": "azu" },
     { "steam64": "76561198158653120", "name": "abwi" },
     { "steam64": "76561197963277267", "name": "sheepcantdie" },
     { "steam64": "76561198113356567", "name": "0xA0" },
@@ -82,6 +89,7 @@
     { "steam64": "76561198310735136", "name": "MaasKyyy" },
     { "steam64": "76561198796469890", "name": "Konai" },
     { "steam64": "76561198939152547", "name": "Maghrebiere" },
+    { "steam64": "76561199034254993", "name": "sankara" },
     { "steam64": "76561198306215753", "name": "Wik" },
     { "steam64": "76561198295910146", "name": "Milan" },
     { "steam64": "76561199053508275", "name": "Mika" },
@@ -89,8 +97,10 @@
     { "steam64": "76561198250368148", "name": "Cactus Chaleur" },
     { "steam64": "76561198110003516", "name": "Sevigna" },
     { "steam64": "76561198422715794", "name": "El Libanito" },
+    { "steam64": "76561198933238576", "name": "Jupiter" },
     { "steam64": "76561198099317289", "name": "SONIC9ful" },
     { "steam64": "76561198841770010", "name": "xeddo" },
+    { "steam64": "76561198266807907", "name": "ZEKSLA" },
     { "steam64": "76561199483006411", "name": "akwa" },
     { "steam64": "76561199141778843", "name": "SlayZzee" },
     { "steam64": "76561198036040935", "name": "6quier" },
@@ -98,6 +108,7 @@
   ],
   "valorantRegion": "eu",
   "valorant": [
+    { "riot": "wall#skrrt", "name": "wall" },
     { "riot": "GLACEIR#key", "name": "kyracujoh" },
     { "riot": "BeamDaddy#R1FT", "name": "LeiCO" },
     { "riot": "sheepcantdie#7207", "name": "sheepcantdie" },
@@ -106,6 +117,8 @@
     { "riot": "LIQUIDZ#0000", "name": "Liquidz" },
     { "riot": "injuxta#084", "name": "injuxta" },
     { "riot": "Kerazim#EUW", "name": "Kerazim" },
+    { "riot": "sankara#6666", "name": "sankara" },
+    { "riot": "lune33#0033", "name": "lune33" },
     { "riot": "puella magi vyia#lyst", "name": "vyia" },
     { "riot": "nwrt#ouais", "name": "nwrt" },
     { "riot": "327369619NAUTXD#EUW", "name": "Nautilus" },
@@ -136,7 +149,7 @@
     { "riot": "maaskyyy#PIEDS", "name": "MaasKyyy" },
     { "riot": "sheepcantdie#7207", "name": "sheepcantdie" },
     { "riot": "FTH Kassime#ZIZON", "name": "Kassime" },
-    { "riot": "Lebeo#TLS", "name": "Aos Si" }
+    { "riot": "Lebeo#TLS", "name": "Aos Sith" }
     
   ]
 }

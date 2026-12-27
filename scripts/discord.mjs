@@ -1,5 +1,6 @@
 // Classement sur Discord : chaque jour à 20:00 pile, un message avec le top 10 de chaque jeu.
-// L'envoi est fait par scripts/discord-post.mjs (workflow « Classement Discord », déclenché à 20:00 par cron-job.org).
+// L'envoi est fait par ce même fichier lancé avec « node scripts/discord.mjs post » (workflow « Classement Discord »,
+// déclenché à 20:00 par cron-job.org).
 // Les flèches montrent qui a bougé depuis le message précédent.
 
 const LOL_TIERS = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
@@ -160,3 +161,47 @@ export async function postImage(url, png, siteUrl, timezone = 'Europe/Zurich', n
   }
   return false;
 }
+
+// ——— Envoi du classement (node scripts/discord.mjs post) ———
+// Capture de la page card.html (les top 10 dans le style du site) avec le Chrome du runner.
+// Si la capture échoue, on poste la version texte.
+async function postFromSite() {
+  const url = (process.env.DISCORD_WEBHOOK_URL ?? '').trim();
+  const site = (process.env.PAGES_URL ?? '').replace(/\/?$/, '/');
+  if (!url) {
+    console.log('Secret DISCORD_WEBHOOK_URL absent : rien à poster.');
+    return 0;
+  }
+
+  const res = await fetch(`${site}data/latest.json?t=${Date.now()}`, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) {
+    console.error(`Classement publié introuvable (HTTP ${res.status}).`);
+    return 1;
+  }
+  const latest = await res.json();
+  const tz = latest.timezone ?? 'Europe/Zurich';
+
+  async function capture() {
+    const { chromium } = await import('playwright-core');
+    const browser = await chromium.launch({ channel: 'chrome' });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1240, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+      await page.goto(`${site}card.html?t=${Date.now()}`, { waitUntil: 'networkidle', timeout: 30000 });
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 20000 });
+      return await (await page.$('#card .card-root')).screenshot({ type: 'png' });
+    } finally {
+      await browser.close();
+    }
+  }
+
+  let ok = false;
+  try {
+    ok = await postImage(url, await capture(), site, tz);
+  } catch (e) {
+    console.log(`Capture impossible (${e.message}), on poste la version texte.`);
+  }
+  if (!ok) ok = await postDaily(url, latest, site, tz);
+  return ok ? 0 : 1;
+}
+
+if (process.argv[2] === 'post') process.exit(await postFromSite());

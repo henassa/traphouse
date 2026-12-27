@@ -302,6 +302,24 @@ await writeAll(OUT, {
     { login: 'maxlol', name: 'Max', url: 'https://www.twitch.tv/maxlol', live: false, avatar: null },
     { login: 'rayan', name: 'Rayan', url: 'https://www.twitch.tv/rayan', live: false, avatar: null },
   ] };
+  // Archive compacte (même format que fetch.mjs) : stats par période et stacks dans le générateur.
+  const SRC = { faceit: 'f', premier: 'p', mm: 'm', wingman: 'w', renown: 'r' };
+  const archive = {};
+  for (const p of latest.players) {
+    archive[p.id] = p.matches.map((m) => {
+      const row = m.leetifyId && details[m.leetifyId]?.players.find((x) => x.steam64 === p.steam64);
+      const r = row || m.fs || {};
+      const rating = row?.rating ?? m.rating;
+      return [m.source === 'faceit' ? m.id : `l:${m.leetifyId ?? m.id}`, Math.floor(new Date(m.at).getTime() / 1000), SRC[m.source] ?? 'o', m.result ?? '', r.k ?? null, r.d ?? null, r.adr != null ? Math.round(r.adr) : null, typeof rating === 'number' ? Math.round((Math.abs(rating) <= 1 ? rating * 100 : rating) * 100) : null];
+    });
+  }
+  await writeFile(`${OUT}/archive.json`, JSON.stringify(archive));
+  latest.seasons = { faceit: '2026-12-09', premier: '2026-07-09' };
+  latest.ingame = [
+    { name: latest.players[2].name, avatar: latest.players[2].avatar, game: 'Counter-Strike 2', url: '#' },
+    { name: latest.players[6].name, avatar: latest.players[6].avatar, game: 'Counter-Strike 2', url: '#' },
+    { name: latest.lol.players[0].name, avatar: latest.lol.players[0].avatar, game: 'League of Legends', detail: 'Solo/Duo', since: new Date(now.getTime() - 18 * 60e3).toISOString(), url: '#' },
+  ];
   latest.server = { name: 'TRAPHOUSE', icon: null, members: 412, online: 87, url: 'https://discord.com/invite/trvphouse', updatedAt: latest.generatedAt };
   await writeFile(`${OUT}/latest.json`, JSON.stringify(latest) + '\n');
 }

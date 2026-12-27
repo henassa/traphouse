@@ -86,6 +86,15 @@ function matchEmbed(g) {
   };
 }
 
+// Photo d'un streamer : celle du profil Steam du membre au même nom (ou au steam64 indiqué), sinon Twitch.
+const squash = (x) => String(x ?? '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+function memberAvatar(latest, s) {
+  const keys = [squash(s.name), squash(s.login)].filter(Boolean);
+  const all = [...(latest.players ?? []), ...(latest.valorant?.players ?? []).map((p) => ({ ...p, avatar: p.card })), ...(latest.lol?.players ?? [])];
+  const hit = (s.steam64 && all.find((p) => p.steam64 === s.steam64)) || all.find((p) => p.avatar && keys.includes(squash(p.name)));
+  return hit?.avatar ?? s.avatar ?? null;
+}
+
 function streamEmbed(s) {
   return {
     author: { name: `${s.name} est en live sur Twitch` },
@@ -127,7 +136,7 @@ export async function sendAlerts({ url, previous, latest, bundle, siteUrl, mode 
   const wasLive = new Set(previous.live ?? []);
   const started = (latest.streams?.list ?? []).filter((s) => s.live && !wasLive.has(s.login));
 
-  const embeds = [...started.map(streamEmbed), ...fresh.map(matchEmbed)];
+  const embeds = [...started.map((x) => streamEmbed({ ...x, avatar: memberAvatar(latest, x) })), ...fresh.map(matchEmbed)];
   if (!embeds.length) {
     console.log('[Alertes] rien de nouveau');
     return state;
@@ -150,10 +159,10 @@ const login = (entry) => {
 };
 
 export async function fetchStreams(config, previous, clientId, clientSecret, now) {
-  const entries = (config ?? []).map((e) => ({ login: login(e), name: typeof e === 'object' ? e.name ?? null : null })).filter((e) => e.login);
+  const entries = (config ?? []).map((e) => ({ login: login(e), name: typeof e === 'object' ? e.name ?? null : null, steam64: typeof e === 'object' && e.steam64 ? String(e.steam64) : null })).filter((e) => e.login);
   if (!entries.length) return null;
   const prev = new Map((previous?.list ?? []).map((x) => [x.login, x]));
-  const base = entries.map((e) => ({ ...prev.get(e.login), login: e.login, name: e.name ?? prev.get(e.login)?.name ?? e.login, url: `https://www.twitch.tv/${e.login}`, live: false }));
+  const base = entries.map((e) => ({ ...prev.get(e.login), login: e.login, steam64: e.steam64, name: e.name ?? prev.get(e.login)?.name ?? e.login, url: `https://www.twitch.tv/${e.login}`, live: false }));
   if (!clientId || !clientSecret) {
     console.log('[Twitch] pas de secrets TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET : liens sans statut en direct');
     return { generatedAt: now.toISOString(), checked: false, list: base };

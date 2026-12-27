@@ -58,6 +58,8 @@ const mapLabel = (name = '') =>
 
 // Début de la saison FACEIT en cours (players.json : "faceitSeason": "AAAA-MM-JJ"). Saison 10 : 9 décembre 2026.
 let FACEIT_SEASON = new Date('2026-12-09T00:00:00Z');
+// Début de la saison Premier en cours (players.json : "premierSeason"). Saison 5 : 9 juillet 2026.
+let PREMIER_SEASON = '2026-07-09';
 const PLACEMENTS = 10;
 
 async function fetchFaceit(player) {
@@ -263,7 +265,7 @@ async function fetchSteam(ids) {
     const res = await getJson(
       `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${STEAM_KEY}&steamids=${batch}`,
     );
-    for (const s of res?.response?.players ?? []) out.set(s.steamid, { avatar: s.avatarfull, name: s.personaname });
+    for (const s of res?.response?.players ?? []) out.set(s.steamid, { avatar: s.avatarfull, name: s.personaname, game: s.gameextrainfo ?? null, gameId: s.gameid ?? null });
   }
   return out;
 }
@@ -402,6 +404,7 @@ function updateSeries(series, today, players) {
 
 async function main() {
   const config = await readJson(join(ROOT, 'players.json'));
+  if (config.premierSeason && !Number.isNaN(new Date(config.premierSeason).getTime())) PREMIER_SEASON = String(config.premierSeason).slice(0, 10);
   if (config.faceitSeason === false) FACEIT_SEASON = null;
   else if (config.faceitSeason && !Number.isNaN(new Date(config.faceitSeason).getTime())) FACEIT_SEASON = new Date(config.faceitSeason);
   if (!config?.players?.length) throw new Error('players.json est vide ou illisible');
@@ -409,6 +412,7 @@ async function main() {
   const previous = await loadPublished('latest.json', { players: [] });
   const prevSeries = await loadPublished('series.json', null);
   const bundle = await loadPublished('matches.json', {});
+  const prevArchive = await loadPublished('archive.json', {});
   console.log(`Données publiées relues : ${previous.players.length} joueurs, ${Object.keys(bundle).length} matchs détaillés`);
   const prevById = new Map(previous.players.map((p) => [p.id, p]));
   const now = new Date();
@@ -528,6 +532,8 @@ async function main() {
       steamName: s?.name || prev.steamName || null,
       faceit,
       leetify,
+      // Jeu en cours d'après Steam (seulement avec la clé Steam et un profil public).
+      playing: steam.get(id)?.game ? { game: steam.get(id).game, gameId: steam.get(id).gameId } : null,
       matches: mergeMatches(prevMatches, fresh, now),
       errors,
     });
@@ -604,6 +610,11 @@ async function main() {
 
   const latest = { generatedAt: now.toISOString(), timezone, group: config.group ?? 'Traphouse', sources, players, valorant, lol, calendar, server, streams, discord: previous.discord ?? null };
 
+  // Archive compacte des matchs Counter-Strike 2 (220 jours) : stats par période et par mode dans le
+  // générateur d'images (30 jours, saison FACEIT, saison Premier…) et classement des stacks.
+  const archive = buildArchive(prevArchive, players, bundle, now);
+  latest.seasons = { faceit: FACEIT_SEASON ? FACEIT_SEASON.toISOString().slice(0, 10) : null, premier: PREMIER_SEASON };
+
   // Alertes Discord (secret DISCORD_ALERTS_WEBHOOK_URL) : nouveaux matchs du feed et débuts de stream.
   latest.alerts = await sendAlerts({
     url: (process.env.DISCORD_ALERTS_WEBHOOK_URL ?? '').trim() || null,
@@ -614,6 +625,12 @@ async function main() {
     mode: config.alerts === 'highlights' ? 'highlights' : 'all',
     now,
   }).catch((e) => { console.log(`[Alertes] erreur : ${e.message}`); return previous.alerts ?? null; });
+
+  // En jeu maintenant : jeu Steam en cours (clé Steam) et parties League of Legends en direct (API Riot).
+  latest.ingame = [
+    ...players.filter((p) => p.playing).map((p) => ({ name: p.name, avatar: p.avatar, game: p.playing.game, url: `https://steamcommunity.com/profiles/${p.steam64}` })),
+    ...(lol?.players ?? []).filter((p) => p.live).map((p) => ({ name: p.name, avatar: p.avatar, game: 'League of Legends', detail: p.live.queue, since: p.live.start, url: `https://www.op.gg/summoners/${p.region ?? 'euw'}/${encodeURIComponent((p.riotId ?? '').replace('#', '-'))}/ingame` })),
+  ];
 
   // Copie des avatars sur le site : le générateur d'images peut alors les dessiner dans un PNG
   // (les images d'un autre site sont bloquées dans un canvas).
@@ -631,6 +648,7 @@ async function main() {
   await writeFile(join(DATA, 'latest.json'), JSON.stringify(latest));
   await writeFile(join(DATA, 'series.json'), JSON.stringify(series));
   await writeFile(join(DATA, 'matches.json'), JSON.stringify(bundle));
+  await writeFile(join(DATA, 'archive.json'), JSON.stringify(archive));
 
   // Classement Discord de 20:00 : on garde ici les places du message de la veille pour les flèches (voir discord.mjs).
   const discord = trackDay(previous.discord?.day ? previous.discord : null, previous, latest, timezone, now);
@@ -638,6 +656,30 @@ async function main() {
     latest.discord = discord;
     await writeFile(join(DATA, 'latest.json'), JSON.stringify(latest));
   }
+}
+
+// Une ligne par joueur et par match : [clé du match, date (s), mode, résultat, kills, morts, ADR, rating ×100].
+// La clé est commune aux membres du même match (stacks). Mise à jour quand les stats arrivent plus tard.
+const ARCHIVE_DAYS = 220;
+const SRC = { faceit: 'f', premier: 'p', mm: 'm', wingman: 'w', renown: 'r' };
+function buildArchive(prev, players, bundle, now) {
+  const out = {};
+  const cutoff = Math.floor((now.getTime() - ARCHIVE_DAYS * 864e5) / 1000);
+  for (const p of players) {
+    const rows = new Map((prev[p.id] ?? []).filter((r) => r[1] >= cutoff).map((r) => [r[0], r]));
+    for (const m of p.matches ?? []) {
+      const key = m.source === 'faceit' ? m.id.replace(/^faceit:/, 'f:') : `l:${m.leetifyId ?? m.id}`;
+      const lr = m.leetifyId ? bundle[m.leetifyId]?.players?.find((x) => x.steam64 === p.steam64) : null;
+      const r = lr ?? m.fs ?? null;
+      const rating = typeof (lr?.rating ?? m.rating) === 'number' ? (lr?.rating ?? m.rating) : null;
+      const r100 = rating == null ? null : Math.round((Math.abs(rating) <= 1 ? rating * 100 : rating) * 100);
+      const old = rows.get(key);
+      rows.set(key, [key, Math.floor(new Date(m.at).getTime() / 1000), SRC[m.source] ?? 'o', m.result ?? '',
+        r?.k ?? old?.[4] ?? null, r?.d ?? old?.[5] ?? null, r?.adr != null ? Math.round(r.adr) : old?.[6] ?? null, r100 ?? old?.[7] ?? null]);
+    }
+    out[p.id] = [...rows.values()].sort((a, b) => b[1] - a[1]);
+  }
+  return out;
 }
 
 async function mirrorImages(urls) {

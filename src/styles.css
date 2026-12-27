@@ -192,9 +192,9 @@
   /* Image du classement pour Discord (card.html) : largeur fixe, capturée par le workflow. */
   body.card-page { margin: 0; padding: 0; }
   main#card { width: max-content; max-width: none; margin: 0; padding: 0; }
-  .card-root { box-sizing: border-box; width: max-content; padding: 18px; background: #3e4637; font-family: "Trebuchet MS", "Verdana", sans-serif; }
-  @media (prefers-color-scheme: dark) { .card-root, .card-frame { background: #080808; } }
-  .card-frame { position: relative; overflow: hidden; background: #3e4637; }
+  /* Fond sombre dans tous les cas (le vert du thème clair ne rend pas bien en image). */
+  .card-root { box-sizing: border-box; width: max-content; padding: 18px; background: #080808; font-family: "Trebuchet MS", "Verdana", sans-serif; }
+  .card-frame { position: relative; overflow: hidden; background: #080808; }
   .card-fit { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
   .card-fit .card-root { background: transparent; }
   .card-parts { display: flex; gap: 8px; align-items: flex-start; }
@@ -356,4 +356,22 @@
   .lvl-bar { display: block; width: 100%; min-height: 1px; }
   .lvl-n { font-size: 10px; font-weight: bold; }
   .lvl-i { font-size: 10px; opacity: 0.6; margin-top: 2px; }
+
+  .img-hint { margin: 6px 0 0; font-size: 11px; line-height: 1.35; opacity: 0.65; }
+  .ig-game { font-size: 12px; }
+  .ig-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--up); margin-right: 5px; vertical-align: 1px; }
+
+  /* Overlay OBS (overlay.html) : fond transparent, une barre au style du site. */
+  body.overlay-page { background: transparent !important; margin: 0; }
+  body.overlay-page main#ov { max-width: none; margin: 0; padding: 8px; }
+  body.overlay-page.with-bg { background: #080808 !important; }
+  .ov { display: inline-flex; align-items: center; gap: 16px; padding: 10px 16px; background: #1e2219ee; border: 1px solid; border-color: #6b7262 #282e22 #282e22 #6b7262; font-family: "Trebuchet MS", "Verdana", sans-serif; color: #eee; box-shadow: 0 4px 14px #0008; }
+  .ov-av { display: grid; place-items: center; width: 46px; height: 46px; object-fit: cover; border: 2px solid #7b8484; font-weight: bold; color: var(--accent); }
+  .ov-name { display: flex; flex-direction: column; line-height: 1.2; }
+  .ov-name b { font-size: 18px; letter-spacing: 1px; }
+  .ov-name span, .ov-sub { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.7; }
+  .ov-block { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding-left: 16px; border-left: 1px solid #ffffff22; }
+  .ov-big { font-size: 20px; }
+  .ov-link { width: 100%; box-sizing: border-box; font-size: 12px; }
+  .ov-frame { width: 100%; height: 110px; border: 0; margin-top: 8px; background: #080808; }
 }

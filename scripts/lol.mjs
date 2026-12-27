@@ -80,6 +80,10 @@ export async function fetchLol(config, previous, key, now) {
         const leagues = await riot(`https://${platform}.api.riotgames.com/lol/league/v4/entries/by-puuid/${out.puuid}`, key);
         out.solo = queue(leagues, 'RANKED_SOLO_5x5');
         out.flex = queue(leagues, 'RANKED_FLEX_SR');
+        // Partie en cours (spectator-v5) : 404 = pas en jeu.
+        const QUEUES = { 420: 'Solo/Duo', 440: 'Flex', 450: 'ARAM', 400: 'Normale', 430: 'Normale', 490: 'Partie rapide', 1700: 'Arena', 1900: 'URF' };
+        const g = await riot(`https://${platform}.api.riotgames.com/lol/spectator/v5/active-games/by-summoner/${out.puuid}`, key).catch(() => null);
+        out.live = g?.gameId ? { queue: QUEUES[g.gameQueueConfigId] ?? 'Partie', start: g.gameStartTime ? new Date(g.gameStartTime).toISOString() : null } : null;
         // Parties classées récentes pour le feed (match-v5) : seules les nouvelles sont demandées en détail.
         const ids = (await riot(`https://${regional}.api.riotgames.com/lol/match/v5/matches/by-puuid/${out.puuid}/ids?type=ranked&start=0&count=5`, key)) ?? [];
         const known = new Map((prev.recent ?? []).map((m) => [m.id, m]));

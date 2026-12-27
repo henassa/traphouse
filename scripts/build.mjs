@@ -32,6 +32,7 @@ execFileSync('npx', ['@tailwindcss/cli', '-i', 'src/styles.css', '-o', `${out}/a
 
 await cp('src/index.html', `${out}/index.html`);
 await cp('src/card.html', `${out}/card.html`);
+await cp('src/overlay.html', `${out}/overlay.html`);
 await cp('src/js', `${out}/js`, { recursive: true });
 // Export PNG du générateur d'images (bibliothèque MIT, chargée seulement quand on clique sur Télécharger).
 await mkdir(`${out}/js/vendor`, { recursive: true });

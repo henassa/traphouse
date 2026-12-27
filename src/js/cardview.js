@@ -30,6 +30,9 @@ const lolRank = (q) => `<span class="c-rank"><img class="rank-img" src="img/lol/
 const valRank = (id, name, base) => `<span class="c-rank"><img class="rank-img" src="${base}valorant-tiers/${id}.png" alt="" width="24" height="24" data-remote="https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/${id}/largeicon.png" onerror="if(this.dataset.remote){this.src=this.dataset.remote;this.dataset.remote=''}else{this.remove()}"><b style="color:${valColor(id)}">${esc(name ?? '')}</b></span>`;
 const ratio = (v, good = 1) => `<b class="${v >= good ? 'up' : 'down'}">${two(v)}</b>`;
 const pct = (v) => `<b class="${v >= 50 ? 'up' : 'down'}">${v} %</b>`;
+// Sur une période, les ratios (K/D, victoires…) ne comptent qu'à partir de 3 matchs.
+const MIN_GAMES = 3;
+const enough = (p, v) => (v != null && p.period.games >= MIN_GAMES ? v : null);
 const winrate = (q) => (q && q.wins + q.losses ? Math.round((q.wins / (q.wins + q.losses)) * 100) : null);
 
 // Colonnes possibles par jeu. La première sert de tri par défaut ; `show` = colonnes affichées par défaut.
@@ -44,10 +47,13 @@ export const CARD_GAMES = [
       premier: { label: 'Premier', width: 92, value: (p) => p.leetify?.premier ?? null, cell: (p, v) => premierBadge(v, premierColor(v)) },
       mm: { label: 'MM', head: 'MM', width: 78, value: (p) => p.leetify?.mmBest?.rank ?? null, cell: (p, v) => mmBadge(v, mmName(v), 22) },
       wingman: { label: 'Wingman', width: 84, value: (p) => p.leetify?.wingman || null, cell: (p, v) => wingmanBadge(v, mmName(v), 22) },
-      frating: { label: 'FACEIT Rating', head: 'F. Rating', width: 74, value: (p) => (typeof p.faceit?.rating === 'number' ? p.faceit.rating : null), cell: (p, v) => ratio(v) },
-      leetify: { label: 'Rating Leetify', head: 'Leetify', width: 70, value: (p) => (typeof p.leetify?.leetify === 'number' ? p.leetify.leetify : null), cell: (p, v) => `<b class="${v >= 0 ? 'up' : 'down'}">${signed2(v)}</b>` },
-      kd: { label: 'K/D', width: 58, value: (p) => p.perf?.all?.kd ?? null, cell: (p, v) => ratio(v) },
-      games: { label: 'Matchs', width: 66, value: (p) => p.leetify?.totalMatches ?? null, cell: (p, v) => `<b>${fmt(v)}</b>` },
+      leetify: { label: 'Rating Leetify (profil)', head: 'Leetify', width: 70, value: (p) => (typeof p.leetify?.leetify === 'number' ? p.leetify.leetify : null), cell: (p, v) => `<b class="${v >= 0 ? 'up' : 'down'}">${signed2(v)}</b>` },
+      // Colonnes calculées sur la période choisie (p.period, fourni par le générateur) ou, sans période, sur le profil.
+      games: { label: 'Matchs', width: 66, value: (p) => (p.period ? p.period.games || null : p.leetify?.totalMatches ?? null), cell: (p, v) => `<b>${fmt(v)}</b>` },
+      winrate: { label: 'Victoires', head: 'Vict.', width: 62, value: (p) => (p.period ? enough(p, p.period.winrate) : typeof p.leetify?.winrate === 'number' ? Math.round(p.leetify.winrate <= 1 ? p.leetify.winrate * 100 : p.leetify.winrate) : null), cell: (p, v) => pct(v) },
+      kd: { label: 'K/D', width: 58, value: (p) => (p.period ? enough(p, p.period.kd) : p.perf?.all?.kd ?? null), cell: (p, v) => ratio(v) },
+      adr: { label: 'ADR', width: 56, value: (p) => (p.period ? enough(p, p.period.adr) : null), cell: (p, v) => `<b>${Math.round(v)}</b>` },
+      rating: { label: 'Rating Leetify moyen', head: 'Rating', width: 66, value: (p) => (p.period ? enough(p, p.period.rating) : typeof p.leetify?.avgRating === 'number' ? (Math.abs(p.leetify.avgRating) <= 1 ? p.leetify.avgRating * 100 : p.leetify.avgRating) : null), cell: (p, v) => `<b class="${v >= 0 ? 'up' : 'down'}">${signed2(v)}</b>` },
     },
   },
   {
@@ -80,7 +86,7 @@ export const CARD_GAMES = [
 const defaultSort = (g) => Object.keys(g.cols)[0];
 const POS_W = 30, WHO_W = 150, MOVE_W = 32;
 
-function table(game, data, { top, arrows, base, sort, columns, split }) {
+function table(game, data, { top, arrows, base, sort, columns, split, note }) {
   const key = game.cols[sort] && game.cols[sort].sortable !== false ? sort : defaultSort(game);
   const metric = game.cols[key];
   // Colonnes affichées (ordre de la définition) ; la colonne triée est toujours visible.
@@ -120,7 +126,30 @@ function table(game, data, { top, arrows, base, sort, columns, split }) {
     .join('');
   return `<section class="window card-win" name="${esc(game.title)}">
     <div class="card-parts">${tables}</div>
-    <p class="card-count muted">${key !== defaultSort(game) ? `Trié par ${metric.label} · ` : ''}${game.players(data).filter((p) => metric.value(p) != null).length} joueurs classés</p>
+    <p class="card-count muted">${game.key === 'cs' && note ? `${esc(note)} · ` : ''}${key !== defaultSort(game) ? `Trié par ${metric.label} · ` : ''}${game.players(data).filter((p) => metric.value(p) != null).length} joueurs classés</p>
+  </section>`;
+}
+
+// Classement des stacks (membres qui ont joué ensemble) : liste fournie par le générateur.
+const STACK_NAMES = { 2: 'duos', 3: 'trios', 4: 'stacks de 4', 5: 'stacks de 5' };
+function stackTable(stacks, data, { top, base, size, note }) {
+  const rows = stacks.slice(0, top);
+  if (!rows.length) return '';
+  const tr = (st, i) => `<tr>
+      <td class="c-pos ${i < 3 ? 'accent' : 'muted'}">${i + 1}</td>
+      <td class="c-who"><span class="who-in"><span class="stack">${st.players.map((p) => avatarImg(p, localImg(data, base, p.avatar), 22)).join('')}</span><span class="truncate">${esc(st.players.map((p) => p.name).join(' · '))}</span></span></td>
+      <td><b>${st.games}</b></td>
+      <td>${pct(st.winrate)}</td>
+      <td>${st.rating == null ? '<span class="muted">—</span>' : `<b class="${st.rating >= 0 ? 'up' : 'down'}">${signed2(st.rating)}</b>`}</td>
+    </tr>`;
+  const width = POS_W + 300 + 60 + 62 + 66;
+  return `<section class="window card-win" name="Meilleurs ${STACK_NAMES[size] ?? 'stacks'}">
+    <div class="sunken"><table class="card-table" style="width:${width}px">
+      <colgroup><col style="width:${POS_W}px"><col style="width:300px"><col style="width:60px"><col style="width:62px"><col style="width:66px"></colgroup>
+      <thead><tr><th>#</th><th class="c-who">Joueurs</th><th>Matchs</th><th>Vict.</th><th>Rating</th></tr></thead>
+      <tbody>${rows.map(tr).join('')}</tbody>
+    </table></div>
+    <p class="card-count muted">${note ? `${esc(note)} · ` : ''}Counter-Strike 2 · ${MIN_GAMES} matchs ensemble minimum · ${stacks.length} stacks</p>
   </section>`;
 }
 
@@ -141,14 +170,16 @@ export const FORMATS = {
 };
 
 // opts : games, columns ({ cs: ['elo', 'kd'] … }), sort ({ cs: 'kd' … }), top, split (colonnes par top),
-// arrows, layout ('wide' | 'tall'), format (clé de FORMATS), title, subtitle, base (dossier des données)
+// arrows, layout ('wide' | 'tall'), format (clé de FORMATS), title, subtitle, base (dossier des données),
+// note (période affichée sous les tableaux), stacks (classement des stacks) et stackSize
 export function renderCard(data, opts = {}) {
-  const { games = ['cs', 'valorant', 'lol'], top = 10, arrows = true, layout = 'wide', base = 'data/', sort = {}, columns = {}, split = 1, format = 'auto' } = opts;
+  const { games = ['cs', 'valorant', 'lol'], top = 10, arrows = true, layout = 'wide', base = 'data/', sort = {}, columns = {}, split = 1, format = 'auto', note = '', stacks = null, stackSize = 0 } = opts;
   const title = opts.title || 'TRAPHOUSE';
   const subtitle = opts.subtitle || defaultSubtitle(data);
-  const tables = CARD_GAMES.filter((g) => games.includes(g.key))
-    .map((g) => table(g, data, { top, arrows, base, sort: sort[g.key], columns: columns[g.key], split }))
+  let tables = CARD_GAMES.filter((g) => games.includes(g.key))
+    .map((g) => table(g, data, { top, arrows, base, sort: sort[g.key], columns: columns[g.key], split, note }))
     .filter(Boolean);
+  if (stacks) tables.push(stackTable(stacks, data, { top, base, size: stackSize, note }));
   const root = `<div class="card-root ${layout === 'tall' ? 'tall' : 'wide'}">
     <header class="card-head">
       <img src="icon-64.png" alt="" width="40" height="40">

@@ -10,7 +10,6 @@ const app = document.getElementById('app');
 // Colonnes du classement : largeur fixe pour que rien ne bouge quand on trie.
 const COLUMNS = {
   elo: { label: 'FACEIT', width: 100 },
-  frating: { label: 'F. Rating', width: 80 },
   premier: { label: 'Premier', width: 96 },
   mm: { label: 'MM', width: 80 },
   wingman: { label: 'Wingman', width: 84 },
@@ -78,7 +77,8 @@ const state = {
   page: ({ '#calendrier': 'calendar', '#feed': 'feed', '#images': 'images' })[location.hash] ?? 'ladder',
   game: location.hash === '#valorant' ? 'val' : location.hash === '#lol' ? 'lol' : 'cs',
   feedGame: 'all',
-  img: { games: ['cs', 'valorant', 'lol'], top: '10', split: '1', format: 'auto', layout: 'wide', title: 'TRAPHOUSE', subtitle: '', arrows: true, sort: {}, columns: {} },
+  img: { games: ['cs', 'valorant', 'lol'], top: '10', split: '1', format: 'auto', layout: 'wide', title: 'TRAPHOUSE', subtitle: '', arrows: true, sort: {}, columns: {}, period: 'profile', mode: 'all', stacks: '0' },
+  archive: null,
   bundle: null,
   lolSort: 'solo',
   lolSortDir: 'desc',
@@ -131,8 +131,7 @@ function staleBanner() {
 
 function rankingRows() {
   const { sort, sortDir, query } = state;
-  // La colonne FACEIT Rating n'apparaît que si l'API FACEIT en donne au moins un.
-  const COLS = Object.fromEntries(Object.entries(COLUMNS).filter(([k]) => k !== 'frating' || state.model.players.some((p) => p.cur.frating != null)));
+  const COLS = COLUMNS;
   const q = query.trim().toLowerCase();
   const dir = sortDir === 'asc' ? 1 : -1;
   // Les joueurs sans valeur restent en bas, quel que soit le sens du tri.
@@ -156,7 +155,6 @@ function rankingRows() {
     if (v == null) return dash;
     switch (key) {
       case 'elo': return ext(p.faceit?.url, `<span class="inline-flex items-center gap-1">${faceitBadge(p.faceit.level, 20)}<b>${fmt(v)}</b></span>`) + small(p.delta[1].elo);
-      case 'frating': return `<b class="${v >= 1 ? 'up' : 'down'}">${two(v)}</b>`;
       case 'premier': return `${premierBadge(v, premierColor(v))}${small(p.delta[1].premier)}`;
       case 'mm': return mmBadge(v, `${mmName(v)} · ${p.leetify.mmBest.map}`, 24);
       case 'wingman': return wingmanBadge(v, mmName(v), 24);
@@ -312,7 +310,7 @@ function lolRows() {
 
 const LOL_NOTE = 'Rangs Solo/Duo et Flex via l’API officielle de Riot. LP, victoires et parties en Solo/Duo sur la saison en cours. Clique sur un joueur pour ouvrir son profil op.gg.';
 
-const CS_NOTE = 'Évolution FACEIT et Premier depuis hier soir. « Non classé » = compte FACEIT sans niveau, ou en placement depuis le début de la saison (10 matchs). MM = meilleur rang toutes cartes. F. Rating = moyenne du FACEIT Rating sur les 30 derniers matchs FACEIT. Leetify = rating global Leetify. Matchs = nombre total de matchs analysés par Leetify. Clique sur un joueur pour ouvrir son profil Steam, sur l’ELO pour FACEIT, sur le rating Leetify pour Leetify. K/D calculé sur les tableaux des scores Leetify depuis le début du suivi.';
+const CS_NOTE = 'Évolution FACEIT et Premier depuis hier soir. « Non classé » = compte FACEIT sans niveau, ou en placement depuis le début de la saison (10 matchs). MM = meilleur rang toutes cartes. Leetify = rating global Leetify. Matchs = nombre total de matchs analysés par Leetify. Clique sur un joueur pour ouvrir son profil Steam, sur l’ELO pour FACEIT, sur le rating Leetify pour Leetify. K/D calculé sur les tableaux des scores Leetify depuis le début du suivi.';
 const VAL_NOTE = 'Rang, RR (avec la variation du dernier match) et pic de rang via HenrikDev. K/D et victoires sur les 20 derniers matchs compétitifs, parties sur l’acte en cours. Clique sur un joueur pour ouvrir son profil tracker.gg.';
 
 function pageTabs() {
@@ -322,7 +320,7 @@ function pageTabs() {
 
 function gameTabs() {
   return `<nav class="tabs sub" style="grid-template-columns:repeat(3,1fr)">
-    <li aria-selected="${state.game === 'cs'}"><a href="#" data-game="cs">CS2</a></li>
+    <li aria-selected="${state.game === 'cs'}"><a href="#" data-game="cs">Counter-Strike 2</a></li>
     <li aria-selected="${state.game === 'val'}"><a href="#valorant" data-game="val">Valorant</a></li>
     <li aria-selected="${state.game === 'lol'}"><a href="#lol" data-game="lol">League of Legends</a></li>
   </nav>`;
@@ -362,7 +360,7 @@ function footer() {
 
 // ——— Calendrier ———
 
-const GAME_LABEL = { cs2: 'CS2', valorant: 'Valorant', lol: 'LoL' };
+const GAME_LABEL = { cs2: 'Counter-Strike 2', valorant: 'Valorant', lol: 'League of Legends' };
 const SOURCE_TAG = { pracc: 'PRACC', esea: 'ESEA', faceit: 'FACEIT', manual: 'PRÉVU' };
 
 function calendarPage() {
@@ -433,7 +431,7 @@ function csEntries(since) {
         stats: r ? [
           [`${r.k}/${r.d}/${r.a}`, 'K/D/A'],
           r.adr != null && [Math.round(r.adr), 'ADR'],
-          lRating != null ? [leetifyRating(lRating), 'Leetify', lRating >= 0 ? 'up' : 'down'] : m.fs?.rating != null && [two(m.fs.rating), 'F. Rating', m.fs.rating >= 1 ? 'up' : 'down'],
+          lRating != null && [leetifyRating(lRating), 'Leetify', lRating >= 0 ? 'up' : 'down'],
         ].filter(Boolean) : [],
         badge: m.source === 'premier' && m.rank ? premierBadge(m.rank, premierColor(m.rank), 'small') : m.source === 'faceit' && p.faceit?.level ? `<span class="c-rank">${faceitBadge(p.faceit.level, 18)}<b class="text-[12px]">${fmt(p.faceit.elo)}</b></span>` : '',
       });
@@ -543,12 +541,32 @@ function discordBox() {
     <a class="dc-join" href="${esc(url)}" target="_blank" rel="noopener">Rejoindre le serveur</a>`, 'no-resize side-box');
 }
 
+// Photo d'un streamer : celle du profil Steam du membre au même nom (ou au steam64 indiqué), sinon Twitch.
+const squash = (x) => String(x ?? '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+function memberAvatar(x) {
+  const keys = [squash(x.name), squash(x.login)].filter(Boolean);
+  const all = [...(state.latest.players ?? []), ...(state.latest.valorant?.players ?? []).map((p) => ({ ...p, avatar: p.card })), ...(state.latest.lol?.players ?? [])];
+  const hit = (x.steam64 && all.find((p) => p.steam64 === x.steam64)) || all.find((p) => p.avatar && keys.includes(squash(p.name)));
+  return hit?.avatar ?? x.avatar ?? null;
+}
+
+// En jeu maintenant : jeu Steam en cours et parties League of Legends en direct.
+function ingameBox() {
+  const list = state.latest.ingame ?? [];
+  if (!list.length) return '';
+  const rows = list.map((x) => `<li>
+      ${ext(x.url, avatar({ name: x.name, avatar: pic(x.avatar) }, 32))}
+      <div class="min-w-0">${ext(x.url, `<b>${esc(x.name)}</b>`)}<br><span class="ig-game"><span class="ig-dot"></span>${esc(x.game)}${x.detail ? ` · ${esc(x.detail)}` : ''}</span>${x.since ? `<span class="text-[11px] muted"> · ${ago(x.since, state.now).replace('il y a ', 'depuis ')}</span>` : ''}</div>
+    </li>`).join('');
+  return win(`En jeu (${list.length})`, `<ul class="wk">${rows}</ul>`, 'no-resize side-box');
+}
+
 // Seulement les streamers en direct ; l'encart disparaît quand personne ne stream.
 function streamsBox() {
   const live = (state.latest.streams?.list ?? []).filter((x) => x.live);
   if (!live.length) return '';
   const rows = live.map((x) => `<li class="is-live">
-      <a class="ext" href="${esc(x.url)}" target="_blank" rel="noopener">${avatar({ name: x.name, avatar: pic(x.avatar) }, 32)}</a>
+      <a class="ext" href="${esc(x.url)}" target="_blank" rel="noopener">${avatar({ name: x.name, avatar: pic(memberAvatar(x)) }, 32)}</a>
       <div class="min-w-0">${ext(x.url, `<b>${esc(x.name)}</b>`)}${x.viewers != null ? `<span class="muted text-[12px]"> · ${fmt(x.viewers)} spect.</span>` : ''}
         <br><span class="text-[12px] st-title">${esc(x.title ?? '')}</span>${x.game ? `<span class="text-[11px] muted">${esc(x.game)}</span>` : ''}</div>
     </li>`).join('');
@@ -673,6 +691,84 @@ function statsBox() {
 
 const topOf = (v) => Math.min(99, Math.max(1, Math.round(Number(v)) || 10));
 
+// Archive compacte des matchs Counter-Strike 2 : [clé, date (s), mode, résultat, kills, morts, ADR, rating ×100].
+async function loadArchive() {
+  if (state.archive) return;
+  try {
+    const res = await fetch(BASE + 'archive.json', { cache: 'no-cache' });
+    state.archive = res.ok ? await res.json() : {};
+  } catch {
+    state.archive = {};
+  }
+}
+
+const PERIODS = { profile: 'Profil (tout)', '30d': '30 derniers jours', faceit: 'Saison FACEIT', premier: 'Saison Premier' };
+const MODES = { all: 'Tous', f: 'FACEIT', p: 'Premier', m: 'Compétitif', w: 'Wingman' };
+const shortDate = (iso) => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(new Date(iso));
+
+function periodRange() {
+  const o = state.img;
+  const seasons = state.latest.seasons ?? {};
+  if (o.period === '30d') return { from: state.now.getTime() - 30 * 864e5, label: '30 derniers jours' };
+  if (o.period === 'faceit' && seasons.faceit) return { from: new Date(seasons.faceit).getTime(), label: `Saison FACEIT (depuis le ${shortDate(seasons.faceit)})` };
+  if (o.period === 'premier' && seasons.premier) return { from: new Date(seasons.premier).getTime(), label: `Saison Premier (depuis le ${shortDate(seasons.premier)})` };
+  return { from: 0, label: o.mode === 'all' ? '' : 'Tout le suivi' };
+}
+
+function rowsFor(id) {
+  const { from } = periodRange();
+  const mode = state.img.mode;
+  return (state.archive?.[id] ?? []).filter((r) => r[1] * 1000 >= from && (mode === 'all' || r[2] === mode));
+}
+
+function aggregate(rows) {
+  const games = rows.length;
+  const wins = rows.filter((r) => r[3] === 'W').length;
+  const kd = rows.filter((r) => r[4] != null && r[5] != null);
+  const deaths = kd.reduce((n, r) => n + r[5], 0);
+  const adr = rows.filter((r) => r[6] != null);
+  const rt = rows.filter((r) => r[7] != null);
+  return {
+    games, wins,
+    winrate: games ? Math.round((wins / games) * 100) : null,
+    kd: kd.length && deaths ? kd.reduce((n, r) => n + r[4], 0) / deaths : null,
+    adr: adr.length ? adr.reduce((n, r) => n + r[6], 0) / adr.length : null,
+    rating: rt.length ? rt.reduce((n, r) => n + r[7], 0) / rt.length / 100 : null,
+  };
+}
+
+// Données passées au visuel : stats de la période sur chaque joueur Counter-Strike 2 (sauf « Profil » + « Tous »).
+function cardData() {
+  const o = state.img;
+  if (o.period === 'profile' && o.mode === 'all') return state.latest;
+  return { ...state.latest, players: (state.latest.players ?? []).map((p) => ({ ...p, period: aggregate(rowsFor(p.id)) })) };
+}
+
+// Stacks : membres présents dans le même match (2 à 5). Classés par victoires, 3 matchs ensemble minimum.
+function stackRanking() {
+  const size = state.img.stacks;
+  if (size === '0' || !state.archive) return null;
+  const byKey = new Map();
+  const people = new Map((state.latest.players ?? []).map((p) => [p.id, p]));
+  for (const id of people.keys()) for (const r of rowsFor(id)) byKey.set(r[0], [...(byKey.get(r[0]) ?? []), [id, r]]);
+  const stacks = new Map();
+  for (const members of byKey.values()) {
+    if (members.length < 2) continue;
+    if (size !== 'all' && members.length !== Number(size)) continue;
+    const ids = members.map(([id]) => id).sort();
+    const k = ids.join('+');
+    const st = stacks.get(k) ?? { ids, games: 0, wins: 0, ratings: [] };
+    st.games++;
+    if (members[0][1][3] === 'W') st.wins++;
+    for (const [, r] of members) if (r[7] != null) st.ratings.push(r[7] / 100);
+    stacks.set(k, st);
+  }
+  return [...stacks.values()]
+    .filter((st) => st.games >= 3)
+    .map((st) => ({ players: st.ids.map((id) => people.get(id)), games: st.games, winrate: Math.round((st.wins / st.games) * 100), rating: st.ratings.length ? st.ratings.reduce((a, b) => a + b, 0) / st.ratings.length : null }))
+    .sort((a, b) => b.winrate - a.winrate || b.games - a.games);
+}
+
 function imagesPage() {
   const o = state.img;
   const chip = (name, v, l, cur) => `<button type="button" class="chip ${String(cur) === String(v) ? 'on' : ''}" data-img-set="${name}" data-value="${v}">${l}</button>`;
@@ -687,7 +783,17 @@ function imagesPage() {
   };
   return win('Générateur d’images', `<div class="img-tool">
       <div class="img-form">
+        <fieldset><legend>Période (Counter-Strike 2)</legend>
+          <div class="chips">${Object.entries(PERIODS).map(([k, l]) => chip('period', k, l, o.period)).join('')}</div>
+          <span class="img-sub">Matchs pris en compte</span>
+          <div class="chips">${Object.entries(MODES).map(([k, l]) => chip('mode', k, l, o.mode)).join('')}</div>
+          <p class="img-hint">Matchs, victoires, K/D, ADR et rating sont recalculés sur la période (3 matchs minimum pour être classé). « Profil » = chiffres du profil Leetify.</p>
+        </fieldset>
         ${CARD_GAMES.map(gameBlock).join('')}
+        <fieldset><legend>Meilleurs stacks</legend>
+          <div class="chips">${[['0', 'Aucun'], ['2', 'Duos'], ['3', 'Trios'], ['4', 'Stacks de 4'], ['5', 'Stacks de 5'], ['all', 'Tous']].map(([k, l]) => chip('stacks', k, l, o.stacks)).join('')}</div>
+          <p class="img-hint">Membres qui ont joué ensemble en Counter-Strike 2, classés par pourcentage de victoires (3 matchs ensemble minimum), sur la période choisie.</p>
+        </fieldset>
         <fieldset><legend>Joueurs</legend>
           <div class="chips">${[3, 5, 10, 20].map((n) => chip('top', n, `Top ${n}`, o.top)).join('')}</div>
           <label class="img-opt mt-1.5">Top <input class="search img-num" type="number" min="1" max="99" data-img="top" value="${esc(String(o.top))}"></label>
@@ -709,20 +815,45 @@ function imagesPage() {
       </div>
       <div class="img-preview sunken"><div id="img-card"></div></div>
     </div>
-    <p class="mx-0 mb-0 mt-2 text-[12px] muted">Le visuel reprend le style du site (thème clair ou sombre selon ton appareil). Les formats réseaux gardent la taille exacte (Twitter / X 1600 × 900, carré 1080 × 1080, story 1080 × 1920) et le PNG est exporté en double définition.</p>`, 'no-resize');
+    <p class="mx-0 mb-0 mt-2 text-[12px] muted">Le visuel garde un fond sombre. Les formats réseaux gardent la taille exacte (Twitter / X 1600 × 900, carré 1080 × 1080, story 1080 × 1920) et le PNG est exporté en double définition.</p>`, 'no-resize');
+}
+
+// Overlay OBS : choix du joueur, lien à copier dans une source « Navigateur », aperçu.
+function overlayBox() {
+  const people = [
+    ...(state.latest.players ?? []).filter((p) => p.faceit?.elo || p.leetify?.premier).map((p) => ['cs', p.name]),
+    ...(state.latest.valorant?.players ?? []).filter((p) => p.mmr?.tier).map((p) => ['valorant', p.name]),
+    ...(state.latest.lol?.players ?? []).filter((p) => p.solo).map((p) => ['lol', p.name]),
+  ];
+  if (!people.length) return '';
+  const cur = state.overlay ?? `${people[0][0]}|${people[0][1]}`;
+  const [game, name] = cur.split('|');
+  const url = new URL(`overlay.html?player=${encodeURIComponent(name)}&game=${game}${DEMO ? '&demo' : ''}`, location.href).href;
+  const label = { cs: 'Counter-Strike 2', valorant: 'Valorant', lol: 'League of Legends' };
+  return win('Overlay pour stream', `<p class="m-0 mb-2 text-[13px]">Un bandeau avec le rang, l’ELO du jour et le bilan de la journée, à ajouter dans OBS ou Streamlabs : <b>Sources › Navigateur</b>, colle le lien, largeur 900, hauteur 100. Le fond est transparent et les chiffres se rechargent tout seuls.</p>
+    <label class="img-sort"><span>Joueur</span><select id="ov-player">${people.map(([g, n]) => `<option value="${g}|${esc(n)}" ${`${g}|${n}` === cur ? 'selected' : ''}>${esc(n)} · ${label[g]}</option>`).join('')}</select></label>
+    <div class="flex gap-1.5 mt-1.5"><input class="search ov-link" id="ov-url" type="text" readonly value="${esc(url)}"><button type="button" class="chip" id="ov-copy">Copier</button></div>
+    <iframe class="ov-frame" src="${esc(url)}&bg=1" title="Aperçu de l’overlay"></iframe>`, 'no-resize');
 }
 
 function cardOpts() {
-  return { ...state.img, base: BASE, top: topOf(state.img.top), split: Number(state.img.split) || 1 };
+  return { ...state.img, base: BASE, top: topOf(state.img.top), split: Number(state.img.split) || 1, note: periodRange().label, stacks: stackRanking(), stackSize: Number(state.img.stacks) || 0 };
 }
 
 function refreshCard() {
   const el = document.getElementById('img-card');
   if (!el) return;
+  if (!state.archive && (state.img.period !== 'profile' || state.img.mode !== 'all' || state.img.stacks !== '0')) {
+    el.innerHTML = '<p class="p-3 text-[13px]">Chargement des matchs…</p>';
+    loadArchive().then(refreshCard);
+    return;
+  }
   el.style.zoom = '';
-  el.innerHTML = renderCard(state.latest, cardOpts());
+  el.innerHTML = renderCard(cardData(), cardOpts());
   fitFrame(el);
   fitPreview();
+  // Les images changent la largeur une fois chargées : on recadre ensuite.
+  waitImages(el).then(() => { el.style.zoom = ''; fitFrame(el); fitPreview(); });
 }
 
 // L'aperçu est réduit pour tenir dans la page ; l'image téléchargée garde sa taille réelle.
@@ -770,11 +901,11 @@ async function downloadCard() {
 }
 
 function homeContent() {
-  const left = `<aside class="side side-l">${discordBox()}${streamsBox()}</aside>`;
+  const left = `<aside class="side side-l">${discordBox()}${streamsBox()}${ingameBox()}</aside>`;
   const right = `<aside class="side side-r">${weekBox()}${statsBox()}</aside>`;
   const main = state.page === 'calendar' ? calendarPage()
     : state.page === 'feed' ? feedPage()
-    : state.page === 'images' ? imagesPage()
+    : state.page === 'images' ? imagesPage() + overlayBox()
     : gameTabs() + ranking();
   return `${pageTabs()}<div class="layout">${left}<div class="main-col">${main}</div>${right}</div>${footer()}`;
 }
@@ -835,6 +966,13 @@ app.addEventListener('click', (e) => {
     renderHome();
     return;
   }
+  if (e.target.closest('#ov-copy')) {
+    const input = document.getElementById('ov-url');
+    input.select();
+    navigator.clipboard?.writeText(input.value).catch(() => document.execCommand('copy'));
+    e.target.textContent = 'Copié';
+    return;
+  }
   const chip = e.target.closest('[data-feed]');
   if (chip) { state.feedGame = chip.dataset.feed; renderHome(); return; }
   if (e.target.closest('#img-download')) { downloadCard(); return; }
@@ -842,6 +980,11 @@ app.addEventListener('click', (e) => {
   if (set) {
     state.img[set.dataset.imgSet] = set.dataset.value;
     set.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === set));
+    // Saison FACEIT → matchs FACEIT, saison Premier → matchs Premier.
+    if (set.dataset.imgSet === 'period' && (set.dataset.value === 'faceit' || set.dataset.value === 'premier')) {
+      state.img.mode = set.dataset.value === 'faceit' ? 'f' : 'p';
+      document.querySelectorAll('[data-img-set="mode"]').forEach((c) => c.classList.toggle('on', c.dataset.value === state.img.mode));
+    }
     if (set.dataset.imgSet === 'top') { const n = document.querySelector('input[data-img="top"]'); if (n) n.value = set.dataset.value; }
     refreshCard();
     return;
@@ -872,6 +1015,7 @@ app.addEventListener('change', (e) => {
     refreshCard();
     return;
   }
+  if (t.id === 'ov-player') { state.overlay = t.value; renderHome(); return; }
   if (t.dataset.imgSort) {
     state.img.sort = { ...state.img.sort, [t.dataset.imgSort]: t.value };
     refreshCard();

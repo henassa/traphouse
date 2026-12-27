@@ -24,4 +24,4 @@ jobs:
         env:
           PAGES_URL: ${{ steps.pages.outputs.base_url }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: node scripts/discord-post.mjs
+        run: node scripts/discord.mjs post
