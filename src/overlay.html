@@ -75,15 +75,15 @@
         const idx = (series?.dates ?? []).lastIndexOf(dayOf(new Date(Date.now() - 864e5), tz));
         const before = idx >= 0 ? s?.[idx] : null;
         delta = elo && before ? elo - before : null;
-        rank = elo ? `<span class="c-rank">${faceitBadge(p.faceit.level, 30)}<b class="ov-big">${fmt(elo)}</b></span>` : `<b class="muted">FACEIT ${p.faceit?.unranked ? 'non classé' : '—'}</b>`;
+        rank = elo ? `<span class="c-rank">${faceitBadge(p.faceit.level, 30)}<b class="ov-big">${fmt(elo)}</b></span>` : '<b class="muted">FACEIT —</b>';
         rankSub = delta != null ? `${sign(delta)} aujourd’hui` : 'FACEIT';
       } else if (game === 'valorant') {
         const m = p.mmr;
-        rank = m?.tier ? `<span class="c-rank"><img class="rank-img" src="${BASE}valorant-tiers/${m.tier}.png" alt="" width="30" height="30" onerror="this.remove()"><b class="ov-big" style="color:${valColor(m.tier)}">${esc(m.tierName ?? '')}</b></span>` : '<b class="muted">Non classé</b>';
+        rank = m?.tier ? `<span class="c-rank"><img class="rank-img" src="${BASE}valorant-tiers/${m.tier}.png" alt="" width="30" height="30" onerror="this.remove()"><b class="ov-big" style="color:${valColor(m.tier)}">${esc(m.tierName ?? '')}</b></span>` : '<b class="muted">—</b>';
         rankSub = m?.tier ? `${m.rr ?? 0} RR${m.lastChange ? ` · ${sign(m.lastChange)}` : ''}` : '';
       } else {
         const s = p.solo;
-        rank = s ? `<span class="c-rank"><img class="rank-img" src="img/lol/${s.tier}.png" alt="" style="height:30px;width:auto"><b class="ov-big" style="color:${LOL_COLORS[s.tier]}">${lolName(s)}</b></span>` : '<b class="muted">Non classé</b>';
+        rank = s ? `<span class="c-rank"><img class="rank-img" src="img/lol/${s.tier}.png" alt="" style="height:30px;width:auto"><b class="ov-big" style="color:${LOL_COLORS[s.tier]}">${lolName(s)}</b></span>` : '<b class="muted">—</b>';
         rankSub = s ? `${s.lp} LP` : '';
       }
       const GAME = { cs: 'Counter-Strike 2', valorant: 'Valorant', lol: 'League of Legends' }[game];

@@ -45,6 +45,14 @@ const LOL_COLUMNS = {
   games: { label: 'Parties', width: 70 },
 };
 
+const DL_COLUMNS = {
+  rank: { label: 'Rang', width: 190 },
+  winrate: { label: 'Victoires', width: 84 },
+  kda: { label: 'KDA', width: 64 },
+  matches: { label: 'Derniers', width: 76 },
+  last: { label: 'Dernier match', width: 120 },
+};
+
 // Paliers LoL, du plus bas au plus haut, avec une couleur par palier.
 const LOL_TIERS = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
 const LOL_COLORS = { IRON: '#8a8a8a', BRONZE: '#b0764b', SILVER: '#aab4c0', GOLD: '#e5b84c', PLATINUM: '#4fb8a8', EMERALD: '#3fc36b', DIAMOND: '#6f8cff', MASTER: '#c45cff', GRANDMASTER: '#ff5555', CHALLENGER: '#f4d27a' };
@@ -76,13 +84,15 @@ const state = {
   sort: 'elo',
   sortDir: 'desc',
   page: ({ '#calendrier': 'calendar', '#feed': 'feed', '#images': 'images' })[location.hash] ?? 'ladder',
-  game: location.hash === '#valorant' ? 'val' : location.hash === '#lol' ? 'lol' : 'cs',
+  game: ({ '#valorant': 'val', '#lol': 'lol', '#deadlock': 'dl' })[location.hash] ?? 'cs',
   feedGame: 'all',
   img: { games: ['cs', 'valorant', 'lol'], top: '10', split: '1', format: 'auto', layout: 'wide', title: 'TRAPHOUSE', subtitle: '', arrows: true, sort: {}, columns: {}, period: 'profile', mode: 'all', stacks: '0', stackGame: 'cs', view: 'ladder', zoom: '1', quality: '3', player: '', a: '', b: '', month: 'this', vgame: 'cs', metric: 'elo', count: '5' },
   archive: null,
   bundle: null,
   lolSort: 'solo',
   lolSortDir: 'desc',
+  dlSort: 'rank',
+  dlSortDir: 'desc',
   valSort: 'elo',
   valSortDir: 'desc',
   period: 1,
@@ -153,7 +163,6 @@ function rankingRows() {
   const small = (d, unit = '') => (d ? `<br><span class="text-[11px]">${delta(d, unit)}</span>` : '');
   const cell = (p, key) => {
     const v = p.cur[key];
-    if (v == null && key === 'elo' && p.faceit?.unranked) return ext(p.faceit.url, `<span class="muted text-[12px]">Non classé${p.faceit.placement != null ? `<br>placement ${p.faceit.placement}/10` : ''}</span>`);
     if (v == null) return dash;
     switch (key) {
       case 'elo': return ext(p.faceit?.url, `<span class="inline-flex items-center gap-1">${faceitBadge(p.faceit.level, 20)}<b>${fmt(v)}</b></span>`) + small(p.delta[1].elo);
@@ -310,9 +319,54 @@ function lolRows() {
   return tableHtml(LOL_COLUMNS, sort, sortDir, shown, cell, q);
 }
 
+// Deadlock : rang (badge = rang × 10 + sous-rang) via deadlock-api.com, photo Steam du membre.
+function dlPlayers() {
+  const steam = new Map((state.latest.players ?? []).map((p) => [p.steam64, p]));
+  return (state.latest.deadlock?.players ?? []).filter((p) => p.rank).map((p) => ({
+    ...p,
+    avatar: steam.get(p.steam64)?.avatar ?? null,
+    profileUrl: `https://deadlock-api.com/tracker/${p.steam64}`,
+    cur: {
+      rank: p.rank?.badge ?? null,
+      winrate: p.stats?.winrate ?? null,
+      kda: p.stats?.kda ?? null,
+      matches: p.stats?.matches ?? null,
+      last: p.lastMatch ? new Date(p.lastMatch).getTime() : null,
+    },
+  }));
+}
+
+function dlRows() {
+  const { dlSort: sort, dlSortDir: sortDir, query } = state;
+  const q = query.trim().toLowerCase();
+  const dir = sortDir === 'asc' ? 1 : -1;
+  const sorted = dlPlayers().sort((a, b) => {
+    const va = a.cur[sort], vb = b.cur[sort];
+    if (va == null && vb == null) return a.name.localeCompare(b.name);
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    return (va - vb) * dir || (b.cur.rank ?? 0) - (a.cur.rank ?? 0);
+  });
+  const shown = sorted.map((p, i) => ({ p, i })).filter(({ p }) => !q || p.name.toLowerCase().includes(q));
+  const cell = (p, key) => {
+    const v = p.cur[key];
+    if (v == null) return '<span class="muted">—</span>';
+    switch (key) {
+      case 'rank': return `<span class="inline-flex items-center gap-1.5"><img class="rank-img" src="${esc(pic(p.rank.image))}" alt="" style="height:30px;width:auto" onerror="this.remove()"><b>${esc(p.rank.name)}</b></span>`;
+      case 'winrate': return `<b class="${v >= 50 ? 'up' : 'down'}">${v} %</b>`;
+      case 'kda': return `<b>${two(v)}</b>`;
+      case 'matches': return `<b>${v}</b>`;
+      default: return `<span class="text-[12px]">${ago(p.lastMatch, state.now)}</span>`;
+    }
+  };
+  return tableHtml(DL_COLUMNS, sort, sortDir, shown, cell, q);
+}
+
+const DL_NOTE = 'Rangs Deadlock via deadlock-api.com (API communautaire, d’après les données de Valve), pour les comptes Steam du classement Counter-Strike 2 et la liste « deadlock » de players.json. Victoires et KDA sur les 20 derniers matchs, mis à jour une fois par jour.';
+
 const LOL_NOTE = 'Rangs Solo/Duo et Flex via l’API officielle de Riot. LP, victoires et parties en Solo/Duo sur la saison en cours. Clique sur un joueur pour ouvrir son profil op.gg.';
 
-const CS_NOTE = 'Évolution FACEIT et Premier depuis hier soir. « Non classé » = compte FACEIT sans niveau, ou en placement depuis le début de la saison (10 matchs). MM = meilleur rang toutes cartes. Leetify = rating global Leetify. Matchs = nombre total de matchs analysés par Leetify. Clique sur un joueur pour ouvrir son profil Steam, sur l’ELO pour FACEIT, sur le rating Leetify pour Leetify. K/D calculé sur les tableaux des scores Leetify depuis le début du suivi.';
+const CS_NOTE = 'Évolution FACEIT et Premier depuis hier soir. FACEIT « — » = pas de compte, pas classé, ou encore en placement depuis le début de la saison (10 matchs). MM = meilleur rang toutes cartes. Leetify = rating global Leetify. Matchs = nombre total de matchs analysés par Leetify. Clique sur un joueur pour ouvrir son profil Steam, sur l’ELO pour FACEIT, sur le rating Leetify pour Leetify. K/D calculé sur les tableaux des scores Leetify depuis le début du suivi.';
 const VAL_NOTE = 'Rang, RR (avec la variation du dernier match) et pic de rang via HenrikDev. K/D et victoires sur les 20 derniers matchs compétitifs, parties sur l’acte en cours. Clique sur un joueur pour ouvrir son profil tracker.gg.';
 
 function pageTabs() {
@@ -321,29 +375,31 @@ function pageTabs() {
 }
 
 function gameTabs() {
-  return `<nav class="tabs sub" style="grid-template-columns:repeat(3,1fr)">
+  return `<nav class="tabs sub" style="grid-template-columns:repeat(4,1fr)">
     <li aria-selected="${state.game === 'cs'}"><a href="#" data-game="cs">Counter-Strike 2</a></li>
     <li aria-selected="${state.game === 'val'}"><a href="#valorant" data-game="val">Valorant</a></li>
     <li aria-selected="${state.game === 'lol'}"><a href="#lol" data-game="lol">League of Legends</a></li>
+    <li aria-selected="${state.game === 'dl'}"><a href="#deadlock" data-game="dl">Deadlock</a></li>
   </nav>`;
 }
 
 function currentRows() {
-  return state.game === 'val' ? valRows() : state.game === 'lol' ? lolRows() : rankingRows();
+  return state.game === 'val' ? valRows() : state.game === 'lol' ? lolRows() : state.game === 'dl' ? dlRows() : rankingRows();
 }
 
 // Données absentes pour un jeu : on explique quoi configurer.
 function missingFor(game) {
   if (game === 'val' && !state.latest.valorant) return 'Pas encore de données Valorant : ajoute le secret <code>HENRIK_API_KEY</code> et des Riot ID dans la liste <code>valorant</code> de <code>players.json</code>.';
+  if (game === 'dl' && !state.latest.deadlock?.players?.some((p) => p.rank)) return 'Pas encore de joueur classé en Deadlock. Les comptes Steam du classement Counter-Strike 2 sont vérifiés tout seuls ; pour en ajouter d’autres, mets leur Steam ID dans la liste <code>deadlock</code> de <code>players.json</code>.';
   if (game === 'lol' && !state.latest.lol) return 'Pas encore de données League of Legends : ajoute le secret <code>RIOT_API_KEY</code> (clé personnelle Riot) et des Riot ID dans la liste <code>lol</code> de <code>players.json</code>.';
   return null;
 }
 
 function ranking() {
   const g = state.game;
-  const data = g === 'val' ? state.latest.valorant : g === 'lol' ? state.latest.lol : state.latest;
+  const data = g === 'val' ? state.latest.valorant : g === 'lol' ? state.latest.lol : g === 'dl' ? state.latest.deadlock : state.latest;
   const missing = missingFor(g);
-  const note = g === 'val' ? VAL_NOTE : g === 'lol' ? LOL_NOTE : CS_NOTE;
+  const note = g === 'val' ? VAL_NOTE : g === 'lol' ? LOL_NOTE : g === 'dl' ? DL_NOTE : CS_NOTE;
   return win('Traphouse', `
     <input id="search" class="search mb-2" type="search" placeholder="Rechercher un joueur…" autocomplete="off" value="${esc(state.query)}">
     ${g === 'cs' && staleBanner() ? `<div class="mb-2">${staleBanner()}</div>` : ''}
@@ -497,7 +553,7 @@ function feedPage() {
   const posts = (state.feedGame === 'all' ? all : all.filter((x) => x.game === state.feedGame)).slice(0, 60);
 
   const playerRow = (e) => `<div class="pp">
-      ${ext(e.profile, avatar({ ...e.who, avatar: e.avatar }, 38))}
+      ${ext(e.profile, avatar({ ...e.who, avatar: e.avatar }, 30))}
       <div class="pp-who">${ext(e.profile, `<b>${esc(e.who.name)}</b>`)}${e.sub ? `<span class="pp-sub">${e.sub}</span>` : ''}</div>
       ${e.icon ? `<img class="pp-icon" src="${esc(e.icon)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
       <div class="pp-stats">${e.stats.map(([v, l, c]) => `<span class="pp-stat"><b class="${c ?? ''}">${v}</b><i>${l}</i></span>`).join('')}</div>
@@ -523,7 +579,8 @@ function feedPage() {
   const chips = [['all', 'Tout', all.length], ['cs', GAME_NAME.cs, count('cs')], ['valorant', GAME_NAME.valorant, count('valorant')], ['lol', GAME_NAME.lol, count('lol')]]
     .map(([k, l, n]) => `<button type="button" class="chip ${state.feedGame === k ? 'on' : ''}" data-feed="${k}">${l} <span class="chip-n">${n}</span></button>`).join('');
   const body = posts.length ? posts.map(post).join('') : '<div class="sunken px-2.5 py-3 text-[13px] muted">Aucun match ces 14 derniers jours.</div>';
-  return win('Feed', `<div class="feed-bar">${chips}</div>
+  const fresh = `<span class="feed-fresh">Données mises à jour ${ago(state.latest.generatedAt, state.now)}</span>`;
+  return win('Feed', `<div class="feed-bar">${chips}${fresh}</div>
     <div class="feed-list">${body}</div>
     <p class="mx-0 mb-0 mt-2 text-[12px] muted">Matchs des 14 derniers jours (le nombre à côté de chaque jeu), regroupés quand plusieurs membres ont joué ensemble. Stats Counter-Strike 2 du tableau Leetify, ou de FACEIT pour les matchs absents de Leetify. Valorant via HenrikDev, League of Legends via l’API Riot.</p>`, 'no-resize');
 }
@@ -1049,7 +1106,7 @@ function renderHome() {
 
 function sortBy(key) {
   // Deuxième clic sur la même colonne : on inverse le sens.
-  const [k, d] = state.game === 'val' ? ['valSort', 'valSortDir'] : state.game === 'lol' ? ['lolSort', 'lolSortDir'] : ['sort', 'sortDir'];
+  const [k, d] = state.game === 'val' ? ['valSort', 'valSortDir'] : state.game === 'lol' ? ['lolSort', 'lolSortDir'] : state.game === 'dl' ? ['dlSort', 'dlSortDir'] : ['sort', 'sortDir'];
   state[d] = state[k] === key && state[d] === 'desc' ? 'asc' : 'desc';
   state[k] = key;
   rerenderRows();
@@ -1084,7 +1141,7 @@ app.addEventListener('click', (e) => {
   if (page) {
     e.preventDefault();
     state.page = page.dataset.page;
-    const hash = ({ calendar: '#calendrier', feed: '#feed', images: '#images' })[state.page] ?? (state.game === 'val' ? '#valorant' : state.game === 'lol' ? '#lol' : '');
+    const hash = ({ calendar: '#calendrier', feed: '#feed', images: '#images' })[state.page] ?? (({ val: '#valorant', lol: '#lol', dl: '#deadlock' })[state.game] ?? '');
     history.replaceState(null, '', hash || location.pathname + location.search);
     renderHome();
     return;
@@ -1093,7 +1150,7 @@ app.addEventListener('click', (e) => {
   if (game) {
     e.preventDefault();
     state.game = game.dataset.game;
-    history.replaceState(null, '', state.game === 'val' ? '#valorant' : state.game === 'lol' ? '#lol' : location.pathname + location.search);
+    history.replaceState(null, '', ({ val: '#valorant', lol: '#lol', dl: '#deadlock' })[state.game] ?? location.pathname + location.search);
     renderHome();
     return;
   }

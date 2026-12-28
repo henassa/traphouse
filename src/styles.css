@@ -255,10 +255,11 @@
   .feed-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
   .chip { padding: 5px 12px; font: inherit; font-size: 12px; font-weight: bold; color: inherit; background: var(--primary-light); border: 1px solid; border-color: var(--shade-light) var(--shade-dark) var(--shade-dark) var(--shade-light); cursor: pointer; }
   .chip.on { color: var(--accent-hover, var(--accent)); background: var(--primary-dark); border-color: var(--shade-dark) var(--shade-light) var(--shade-light) var(--shade-dark); }
+  .feed-fresh { margin-left: auto; font-size: 11px; opacity: 0.6; }
   .chip-n { margin-left: 4px; padding: 0 5px; font-size: 11px; background: #0005; }
-  .feed-list { display: grid; gap: 12px; max-width: 760px; margin: 0 auto; }
+  .feed-list { display: grid; gap: 8px; max-width: 720px; margin: 0 auto; }
   .feed-list > *, .post { min-width: 0; }
-  .post { --g: var(--accent); position: relative; padding: 12px 14px 12px 18px; background: linear-gradient(90deg, color-mix(in srgb, var(--g) 10%, transparent), transparent 40%), var(--primary-dark); border: 1px solid; border-color: var(--shade-dark) var(--shade-light) var(--shade-light) var(--shade-dark); }
+  .post { --g: var(--accent); position: relative; padding: 8px 10px 8px 14px; background: linear-gradient(90deg, color-mix(in srgb, var(--g) 10%, transparent), transparent 40%), var(--primary-dark); border: 1px solid; border-color: var(--shade-dark) var(--shade-light) var(--shade-light) var(--shade-dark); }
   .post::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--g); }
   .post.g-cs { --g: #de9b35; }
   .post.g-valorant { --g: #ff4655; }
@@ -267,24 +268,24 @@
   .post-game { font-weight: bold; letter-spacing: 1px; text-transform: uppercase; color: var(--g); }
   .post-mode { opacity: 0.75; }
   .post-time { margin-left: auto; opacity: 0.6; }
-  .post-score { display: flex; align-items: center; gap: 12px; margin: 10px 0 8px; }
-  .res { padding: 3px 10px; font-size: 12px; font-weight: bold; letter-spacing: 1.5px; text-transform: uppercase; }
+  .post-score { display: flex; align-items: center; gap: 10px; margin: 5px 0 6px; }
+  .res { padding: 2px 8px; font-size: 11px; font-weight: bold; letter-spacing: 1.2px; text-transform: uppercase; }
   .res-W { color: #0c1a05; background: var(--up); }
   .res-L { color: #fff; background: var(--down); }
   .res-T, .res-X { background: var(--primary-light); }
-  .sc { display: inline-flex; align-items: baseline; gap: 6px; font-size: 24px; font-weight: bold; font-variant-numeric: tabular-nums; line-height: 1; }
+  .sc { display: inline-flex; align-items: baseline; gap: 5px; font-size: 18px; font-weight: bold; font-variant-numeric: tabular-nums; line-height: 1; }
   .sc span { opacity: 0.5; font-size: 18px; }
   .post-link { margin-left: auto; font-size: 12px; text-decoration: none; white-space: nowrap; }
   .post-link:hover { text-decoration: underline; }
   .post-players { display: grid; gap: 1px; background: var(--shade-dark); border: 1px solid var(--shade-dark); }
-  .pp { display: grid; grid-template-columns: auto minmax(90px, 1fr) auto auto auto; align-items: center; gap: 10px; padding: 7px 10px; background: var(--primary); }
-  .pp-who { min-width: 0; line-height: 1.25; font-size: 14px; }
+  .pp { display: grid; grid-template-columns: auto minmax(90px, 1fr) auto auto auto; align-items: center; gap: 8px; padding: 4px 8px; background: var(--primary); }
+  .pp-who { min-width: 0; line-height: 1.2; font-size: 13px; }
   .pp-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pp-sub { display: block; font-size: 11px; opacity: 0.65; }
-  .pp-icon { width: 30px; height: 30px; object-fit: cover; border: 1px solid var(--shade-dark); }
-  .pp-stats { display: flex; gap: 14px; }
+  .pp-icon { width: 26px; height: 26px; object-fit: cover; border: 1px solid var(--shade-dark); }
+  .pp-stats { display: flex; gap: 10px; }
   .pp-stat { display: flex; flex-direction: column; align-items: center; min-width: 44px; line-height: 1.15; }
-  .pp-stat b { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .pp-stat b { font-size: 13px; font-variant-numeric: tabular-nums; }
   .pp-stat i { font-style: normal; font-size: 9px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.55; }
   .pp-badge { justify-self: end; min-width: 0; }
   @media (max-width: 620px) {
@@ -363,13 +364,13 @@
   /* Overlay OBS (overlay.html) : fond transparent, une barre au style du site. */
   body.overlay-page { background: transparent !important; margin: 0; }
   body.overlay-page main#ov { max-width: none; margin: 0; padding: 8px; }
-  body.overlay-page.with-bg { background: #080808 !important; }
-  .ov { display: inline-flex; align-items: center; gap: 16px; padding: 10px 16px; background: #1e2219ee; border: 1px solid; border-color: #6b7262 #282e22 #282e22 #6b7262; font-family: "Trebuchet MS", "Verdana", sans-serif; color: #eee; box-shadow: 0 4px 14px #0008; }
-  .ov-av { display: grid; place-items: center; width: 46px; height: 46px; object-fit: cover; border: 2px solid #7b8484; font-weight: bold; color: var(--accent); }
+  body.overlay-page.with-bg { background: #000 !important; }
+  .ov { display: inline-flex; align-items: center; gap: 16px; padding: 10px 16px; background: #000; border: 1px solid #2a2a2a; font-family: "Trebuchet MS", "Verdana", sans-serif; color: #eee; box-shadow: 0 4px 14px #0008; }
+  .ov-av { display: grid; place-items: center; width: 46px; height: 46px; object-fit: cover; border: 1px solid #333; font-weight: bold; color: var(--accent); }
   .ov-name { display: flex; flex-direction: column; line-height: 1.2; }
   .ov-name b { font-size: 18px; letter-spacing: 1px; }
   .ov-name span, .ov-sub { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.7; }
-  .ov-block { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding-left: 16px; border-left: 1px solid #ffffff22; }
+  .ov-block { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding-left: 16px; border-left: 1px solid #ffffff1a; }
   .ov-big { font-size: 20px; }
   .ov-link { width: 100%; box-sizing: border-box; font-size: 12px; }
   .ov-frame { width: 100%; border: 0; margin-top: 8px; background: #080808; }

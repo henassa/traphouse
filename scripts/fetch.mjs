@@ -6,8 +6,8 @@ import { addDays, dayKey, mergeMatches, perfOf, readJson, snapshotOf } from './l
 import { downloadTiers, fetchValorant } from './valorant.mjs';
 import { fetchLol } from './lol.mjs';
 import { trackDay } from './discord.mjs';
-import { buildCalendar } from './calendar.mjs';
-import { fetchStreams, sendAlerts } from './alerts.mjs';
+import { buildCalendar, fetchStreams, sendAlerts } from './community.mjs';
+import { fetchDeadlock } from './deadlock.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const DATA = join(ROOT, 'data');
@@ -584,6 +584,12 @@ async function main() {
     console.log(`[Calendrier] erreur : ${e.message}`);
   }
 
+  // Deadlock : mêmes comptes Steam que Counter-Strike 2, plus la liste « deadlock » de players.json.
+  const dlExtra = (Array.isArray(config.deadlock) ? config.deadlock : []).map((e) => (typeof e === 'object' ? e : { steam64: e })).filter((e) => e.steam64);
+  const dlNames = new Map([...players.map((p) => [p.steam64, p.name]), ...dlExtra.filter((e) => e.name).map((e) => [String(e.steam64), e.name])]);
+  const deadlock = config.deadlock === false ? null : await fetchDeadlock([...players.map((p) => p.steam64), ...dlExtra.map((e) => String(e.steam64))], dlNames, previous.deadlock, now)
+    .catch((e) => { console.log(`[Deadlock] erreur : ${e.message}`); return previous.deadlock ?? null; });
+
   // Serveur Discord (lien d'invitation) : nom, icône, membres et membres en ligne pour l'encart du site.
   let server = previous.server ?? null;
   const invite = String(config.discordInvite ?? 'https://discord.com/invite/trvphouse').split('/').filter(Boolean).pop();
@@ -608,7 +614,7 @@ async function main() {
   const streams = await fetchStreams(config.streams, previous.streams, process.env.TWITCH_CLIENT_ID, process.env.TWITCH_CLIENT_SECRET, now)
     .catch((e) => { console.log(`[Twitch] erreur : ${e.message}`); return previous.streams ?? null; });
 
-  const latest = { generatedAt: now.toISOString(), timezone, group: config.group ?? 'Traphouse', sources, players, valorant, lol, calendar, server, streams, discord: previous.discord ?? null };
+  const latest = { generatedAt: now.toISOString(), timezone, group: config.group ?? 'Traphouse', sources, players, valorant, lol, deadlock, calendar, server, streams, discord: previous.discord ?? null };
 
   // Archive compacte des matchs Counter-Strike 2 (220 jours) : stats par période et par mode dans le
   // générateur d'images (30 jours, saison FACEIT, saison Premier…) et classement des stacks.
@@ -641,6 +647,7 @@ async function main() {
     ...(valorant?.players ?? []).map((p) => p.card),
     ...(lol?.players ?? []).map((p) => p.avatar),
     ...(streams?.list ?? []).map((x) => x.avatar),
+    ...(deadlock?.players ?? []).map((p) => p.rank?.image),
     server?.icon,
   ]);
   const series = updateSeries(prevSeries, dayKey(now, timezone), players);

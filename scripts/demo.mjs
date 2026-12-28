@@ -340,6 +340,13 @@ await writeAll(OUT, {
     { game: 'cs', name: latest.players[6].name, avatar: latest.players[6].avatar, detail: null, url: '#' },
     { game: 'lol', name: latest.lol.players[0].name, avatar: latest.lol.players[0].avatar, detail: 'Solo/Duo · Ahri', icon: null, since: new Date(now.getTime() - 18 * 60e3).toISOString(), url: '#' },
   ];
+  // Deadlock : quelques membres classés.
+  const DL = ['Obscurus', 'Initiate', 'Seeker', 'Alchemist', 'Arcanist', 'Ritualist', 'Emissary', 'Archon', 'Oracle', 'Phantom', 'Ascendant', 'Eternus'];
+  latest.deadlock = { generatedAt: latest.generatedAt, sources: { ok: 1, failed: 0 }, players: latest.players.slice(0, 9).map((p, i) => {
+    const tier = Math.max(1, 10 - i), sub = 1 + (i * 2) % 6;
+    return { id: p.steam64, steam64: p.steam64, name: p.name, rank: { tier, subrank: sub, badge: tier * 10 + sub, name: `${DL[tier]} ${sub}`, image: null },
+      lastMatch: new Date(now.getTime() - between(1, 200) * 3600e3).toISOString(), stats: { matches: 20, winrate: Math.round(between(38, 66)), kda: Math.round(between(1.4, 4.8) * 100) / 100 } };
+  }) };
   latest.server = { name: 'TRAPHOUSE', icon: null, members: 412, online: 87, url: 'https://discord.com/invite/trvphouse', updatedAt: latest.generatedAt };
   await writeFile(`${OUT}/latest.json`, JSON.stringify(latest) + '\n');
 }

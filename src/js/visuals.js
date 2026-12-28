@@ -59,7 +59,7 @@ export function playerCard(ctx, opts) {
   const rows = ctx.rows('cs', cs.id);
   const s = stats(rows);
   const ranks = [
-    cs.faceit?.level && cs.faceit?.elo ? tile('FACEIT', `<span class="c-rank">${faceitBadge(cs.faceit.level, 30)}<b class="v-big">${fmt(cs.faceit.elo)}</b></span>`) : cs.faceit?.unranked ? tile('FACEIT', '<b class="muted">Non classé</b>') : '',
+    cs.faceit?.level && cs.faceit?.elo ? tile('FACEIT', `<span class="c-rank">${faceitBadge(cs.faceit.level, 30)}<b class="v-big">${fmt(cs.faceit.elo)}</b></span>`) : '',
     cs.leetify?.premier ? tile('Premier', premierBadge(cs.leetify.premier, premierColor(cs.leetify.premier), 'big')) : '',
     cs.leetify?.mmBest?.rank ? tile('Compétitif', mmBadge(cs.leetify.mmBest.rank, mmName(cs.leetify.mmBest.rank), 30)) : '',
     cs.leetify?.wingman ? tile('Wingman', wingmanBadge(cs.leetify.wingman, mmName(cs.leetify.wingman), 30)) : '',

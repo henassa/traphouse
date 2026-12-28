@@ -19,6 +19,7 @@
 ],
   "players": [
     { "steam64": "76561198013210429", "name": "wall" },
+    { "steam64": "76561198204597792", "name": "Calico" },
     { "steam64": "76561198329257038", "name": "xeno" },
     { "steam64": "76561199010607370", "name": "Xafi" },
     { "steam64": "76561198372275494", "name": "XaGro" },
@@ -144,6 +145,7 @@
     { "riot": "maaskyyy#PIEDS", "name": "MaasKyyy" },
     { "riot": "FTH Kassime#ZIZON", "name": "Kassime" },
     { "riot": "Lebeo#TLS", "name": "Aos Sith" },
+    { "riot": "TERREUR NOCTURNE#13014", "name": "Calico" },
     { "riot": "BBLcosmicdivide#hera", "name": "CashC0w" }
     
   ]
