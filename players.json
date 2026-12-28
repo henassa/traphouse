@@ -14,15 +14,17 @@
   { "url": "https://www.twitch.tv/abwii", "name": "abwi" },
   { "url": "https://www.twitch.tv/xenofacile", "name": "xeno" },
   { "url": "https://www.twitch.tv/liquidz_l9", "name": "Liquidz" },
+  { "url": "https://www.twitch.tv/xagrozz", "name": "XaGroZz" },
   { "url": "https://www.twitch.tv/mikqcs", "name": "Mika" },
   { "url": "https://www.twitch.tv/elporco", "name": "Porco" }
 ],
   "players": [
     { "steam64": "76561198013210429", "name": "wall" },
+    { "steam64": "76561198184473293", "name": "Luna" },
     { "steam64": "76561198204597792", "name": "Calico" },
     { "steam64": "76561198329257038", "name": "xeno" },
     { "steam64": "76561199010607370", "name": "Xafi" },
-    { "steam64": "76561198372275494", "name": "XaGro" },
+    { "steam64": "76561198372275494", "name": "XaGroZz" },
     { "steam64": "76561198358098002", "name": "vyia" },
     { "steam64": "76561199087202006", "name": "Ulyxx3" },
     { "steam64": "76561198143478066", "name": "Togrqm" },
@@ -148,6 +150,15 @@
     { "riot": "TERREUR NOCTURNE#13014", "name": "Calico" },
     { "riot": "BBLcosmicdivide#hera", "name": "CashC0w" }
     
+  ],
+  "deadlock": [
+    { "steam64": "76561198184473293", "name": "Luna" },
+    { "steam64": "76561198017361055", "name": "Dokai" },
+    { "steam64": "76561198037161388", "name": "Katkame" },
+    { "steam64": "76561199087202006", "name": "Ulyxx3" },
+    { "steam64": "76561198115225749", "name": "Roni" },
+    { "steam64": "76561198332437870", "name": "neear" },
+    { "steam64": "76561198964879287", "name": "Aurèle" }  
   ]
 }
 
