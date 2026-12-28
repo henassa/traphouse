@@ -352,4 +352,31 @@ await writeAll(OUT, {
 }
 
 await writeFile(`${OUT}/matches.json`, JSON.stringify(details) + '\n');
+
+// Historique des rangs des autres jeux (courbes) et matchs Deadlock dans l'archive.
+{
+  const fs = await import('node:fs/promises');
+  const latest = JSON.parse(await fs.readFile(`${OUT}/latest.json`, 'utf8'));
+  const series = JSON.parse(await fs.readFile(`${OUT}/series.json`, 'utf8'));
+  const archive = JSON.parse(await fs.readFile(`${OUT}/archive.json`, 'utf8'));
+  const n = series.dates.length;
+  const walk = (end, step, lo = 0) => { const out = Array(n).fill(null); let v = end; for (let i = n - 1; i >= 0; i--) { out[i] = Math.max(lo, Math.round(v)); v -= between(-step, step * 1.1); } return out; };
+  const LT = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
+  const LD = { IV: 0, III: 1, II: 2, I: 3 };
+  series.games = {
+    valorant: Object.fromEntries(latest.valorant.players.filter((p) => p.mmr?.elo).map((p) => [p.id, walk(p.mmr.elo, 22)])),
+    lol: Object.fromEntries(latest.lol.players.filter((p) => p.solo).map((p) => [p.id, walk(Math.min(7, LT.indexOf(p.solo.tier)) * 400 + (LT.indexOf(p.solo.tier) >= 7 ? 0 : (LD[p.solo.division] ?? 0) * 100) + p.solo.lp, 30)])),
+    deadlock: Object.fromEntries(latest.deadlock.players.map((p) => [p.id, walk(p.rank.badge, 0.6, 11).map((v) => Math.max(11, Math.min(116, v - (v % 10 === 0 ? 1 : 0) - (v % 10 > 6 ? v % 10 - 6 : 0))))])),
+  };
+  archive.deadlock = {};
+  latest.deadlock.players.forEach((p, k) => {
+    archive.deadlock[p.id] = Array.from({ length: 14 }, (_, j) => {
+      const kills = Math.round(between(2, 16)), d = Math.round(between(1, 9)), a = Math.round(between(4, 22));
+      const shared = k < 3 && j < 5;
+      return [`d:${shared ? `sq${j}` : `${k}-${j}`}`, Math.floor(now.getTime() / 1000) - (j + 1) * 30000 - (shared ? 0 : k * 700), 'd', shared ? (j % 3 ? 'W' : 'L') : rand() < 0.52 ? 'W' : 'L', kills, d, null, Math.round(((kills + a) / Math.max(1, d)) * 100), null, null, null];
+    });
+  });
+  await fs.writeFile(`${OUT}/series.json`, JSON.stringify(series));
+  await fs.writeFile(`${OUT}/archive.json`, JSON.stringify(archive));
+}
 console.log(`demo/ : ${players.length} joueurs, ${DAYS} jours, ${Object.keys(details).length} matchs détaillés`);

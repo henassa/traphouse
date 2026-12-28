@@ -380,7 +380,7 @@ function perfFromTotals(t) {
 }
 
 // Un point par jour et par joueur, sur 90 jours, pour les évolutions et les graphiques.
-function updateSeries(series, today, players) {
+function updateSeries(series, today, players, others = {}) {
   const s = series?.dates ? series : { dates: [], players: {} };
   if (s.dates.at(-1) !== today) {
     s.dates.push(today);
@@ -399,6 +399,28 @@ function updateSeries(series, today, players) {
   }
   const ids = new Set(players.map((p) => p.id));
   for (const id of Object.keys(s.players)) if (!ids.has(id)) delete s.players[id];
+
+  // Autres jeux : une valeur par jour, alignée sur les mêmes dates (courbes de progression).
+  // Valorant : ELO HenrikDev ; LoL : palier × 400 + division × 100 + LP ; Deadlock : badge (rang × 10 + sous-rang).
+  const LT = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
+  const LD = { IV: 0, III: 1, II: 2, I: 3 };
+  const games = {
+    valorant: (others.valorant ?? []).map((p) => [p.id, p.mmr?.tier ? p.mmr.elo ?? p.mmr.tier * 100 + (p.mmr.rr ?? 0) : null]),
+    // LoL : Maître, Grand Maître et Challenger partagent la même échelle de LP (2800 + LP).
+    lol: (others.lol ?? []).map((p) => [p.id, p.solo ? Math.min(7, LT.indexOf(p.solo.tier)) * 400 + (LT.indexOf(p.solo.tier) >= 7 ? 0 : (LD[p.solo.division] ?? 0) * 100) + (p.solo.lp ?? 0) : null]),
+    deadlock: (others.deadlock ?? []).map((p) => [p.id, p.rank?.badge ?? null]),
+  };
+  s.games ??= {};
+  for (const [g, list] of Object.entries(games)) {
+    const store = (s.games[g] ??= {});
+    for (const arr of Object.values(store)) { while (arr.length < s.dates.length) arr.unshift(null); while (arr.length > s.dates.length) arr.shift(); }
+    for (const [id, v] of list) {
+      store[id] ??= Array(s.dates.length).fill(null);
+      if (v != null) store[id][i] = v;
+    }
+    const keep = new Set(list.map(([id]) => id));
+    for (const id of Object.keys(store)) if (!keep.has(id)) delete store[id];
+  }
   return s;
 }
 
@@ -618,7 +640,7 @@ async function main() {
 
   // Archive compacte des matchs Counter-Strike 2 (220 jours) : stats par période et par mode dans le
   // générateur d'images (30 jours, saison FACEIT, saison Premier…) et classement des stacks.
-  const archive = buildArchive(prevArchive, players, bundle, now, valorant, lol);
+  const archive = buildArchive(prevArchive, players, bundle, now, valorant, lol, deadlock);
   latest.seasons = { faceit: FACEIT_SEASON ? FACEIT_SEASON.toISOString().slice(0, 10) : null, premier: PREMIER_SEASON };
 
   // Alertes Discord (secret DISCORD_ALERTS_WEBHOOK_URL) : nouveaux matchs du feed et débuts de stream.
@@ -650,7 +672,7 @@ async function main() {
     ...(deadlock?.players ?? []).map((p) => p.rank?.image),
     server?.icon,
   ]);
-  const series = updateSeries(prevSeries, dayKey(now, timezone), players);
+  const series = updateSeries(prevSeries, dayKey(now, timezone), players, { valorant: valorant?.players, lol: lol?.players, deadlock: deadlock?.players });
 
   // Écrit dans data/, qui n'est pas suivi par git : le workflow publie ces fichiers avec le site.
   await mkdir(DATA, { recursive: true });
@@ -673,7 +695,7 @@ async function main() {
 const ARCHIVE_DAYS = 220;
 const SRC = { faceit: 'f', premier: 'p', mm: 'm', wingman: 'w', renown: 'r' };
 // Format : { cs: { joueur: [lignes] }, valorant: {…}, lol: {…} }. Valorant : ADR = ACS ; LoL : ADR = CS, rating = KDA ×100.
-function buildArchive(prevAll, players, bundle, now, valorant, lol) {
+function buildArchive(prevAll, players, bundle, now, valorant, lol, deadlock) {
   // Ancien format (seulement Counter-Strike 2, sans clé par jeu).
   const prevGames = prevAll?.cs || prevAll?.valorant || prevAll?.lol ? prevAll : { cs: prevAll ?? {} };
   const cutoff = Math.floor((now.getTime() - ARCHIVE_DAYS * 864e5) / 1000);
@@ -690,6 +712,7 @@ function buildArchive(prevAll, players, bundle, now, valorant, lol) {
   return {
     cs: buildCsArchive(prevGames.cs ?? {}, players, bundle, cutoff),
     valorant: merge(prevGames.valorant, valorant?.players ?? [], (p) => (p.recent ?? []).map((m) => [`v:${m.id}`, t(m.at), 'c', m.result ?? '', m.k, m.d, m.acs ?? null, null, null, null, m.map ?? null])),
+    deadlock: merge(prevGames.deadlock, deadlock?.players ?? [], (p) => (p.recent ?? []).filter((m) => m.at).map((m) => [`d:${m.id}`, t(m.at), 'd', m.result ?? '', m.k, m.d, null, m.d ? Math.round(((m.k + m.a) / m.d) * 100) : (m.k + m.a) * 100, null, null, null])),
     lol: merge(prevGames.lol, lol?.players ?? [], (p) => (p.recent ?? []).map((m) => [`o:${m.id}`, t(m.at), m.queue === 'flex' ? 'x' : 's', m.result ?? '', m.k, m.d, m.cs ?? null, m.d ? Math.round(((m.k + m.a) / m.d) * 100) : (m.k + m.a) * 100, m.multi === 'QUADRAKILL' ? 1 : 0, m.multi === 'PENTAKILL' ? 1 : 0, m.champion ?? null])),
   };
 }

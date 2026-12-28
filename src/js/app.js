@@ -1,6 +1,6 @@
 import { faceitColor, mmName, premierColor } from './ranks.js';
 import { CARD_GAMES, FORMATS, fitFrame, renderCard, waitImages } from './cardview.js';
-import { maps, playerCard, progress, recap, records, streaks, versus } from './visuals.js';
+import { GAME_TITLE, maps, peopleOf, playerCard, progress, recap, records, streaks, versus } from './visuals.js';
 import { buildModel } from './stats.js';
 import { ago, avatar, delta, esc, faceitBadge, fmt, icon, leetifyRating, mmBadge, premierBadge, wingmanBadge } from './ui.js';
 
@@ -86,7 +86,7 @@ const state = {
   page: ({ '#calendrier': 'calendar', '#feed': 'feed', '#images': 'images' })[location.hash] ?? 'ladder',
   game: ({ '#valorant': 'val', '#lol': 'lol', '#deadlock': 'dl' })[location.hash] ?? 'cs',
   feedGame: 'all',
-  img: { games: ['cs', 'valorant', 'lol'], top: '10', split: '1', format: 'auto', layout: 'wide', title: 'TRAPHOUSE', subtitle: '', arrows: true, sort: {}, columns: {}, period: 'profile', mode: 'all', stacks: '0', stackGame: 'cs', view: 'ladder', zoom: '1', quality: '3', player: '', a: '', b: '', month: 'this', vgame: 'cs', metric: 'elo', count: '5' },
+  img: { games: ['cs', 'valorant', 'lol'], top: '10', split: '1', format: 'auto', layout: 'wide', title: 'TRAPHOUSE', subtitle: '', arrows: true, sort: {}, columns: {}, period: 'profile', mode: 'all', stacks: '0', stackGame: 'cs', view: 'ladder', zoom: '1', quality: '3', player: '', a: '', b: '', month: 'this', vgame: 'cs', rgame: 'all', metric: 'elo', count: '5' },
   archive: null,
   bundle: null,
   lolSort: 'solo',
@@ -860,7 +860,9 @@ function imagesPage() {
   const chip = (name, v, l, cur) => `<button type="button" class="chip ${String(cur) === String(v) ? 'on' : ''}" data-img-set="${name}" data-value="${v}">${l}</button>`;
   const csPeople = (state.latest.players ?? []).filter((p) => p.faceit?.elo || p.leetify?.premier || p.matches?.length);
   const select = (key, cur, list) => `<select data-img-pick="${key}">${list.map((p) => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
-  const gameChips = (key, cur, withLol = true) => `<div class="chips">${[['cs', 'Counter-Strike 2'], ['valorant', 'Valorant'], ...(withLol ? [['lol', 'League of Legends']] : [])].map(([k, l]) => chip(key, k, l, cur)).join('')}</div>`;
+  const hasDl = !!state.latest.deadlock?.players?.some((p) => p.rank);
+  const gameChips = (key, cur, withLol = true, withDl = hasDl) => `<div class="chips">${[['cs', 'Counter-Strike 2'], ['valorant', 'Valorant'], ...(withLol ? [['lol', 'League of Legends']] : []), ...(withDl ? [['deadlock', 'Deadlock']] : [])].map(([k, l]) => chip(key, k, l, cur)).join('')}</div>`;
+  const peopleFor = (g) => (g === 'cs' ? csPeople : peopleOf(state.latest, g));
   const gameBlock = (g) => {
     const on = o.games.includes(g.key);
     const cols = o.columns[g.key] ?? g.show;
@@ -870,10 +872,10 @@ function imagesPage() {
       <label class="img-sort"><span>Trier par</span><select data-img-sort="${g.key}">${Object.entries(g.cols).filter(([, c]) => c.sortable !== false).map(([k, c]) => `<option value="${k}" ${sort === k ? 'selected' : ''}>${c.label}</option>`).join('')}</select></label>
     </fieldset>`;
   };
-  const periodBox = (title = 'Période') => `<fieldset><legend>${title}</legend>
+  const periodBox = (title = 'Période', modes = true) => `<fieldset><legend>${title}</legend>
       <div class="chips">${Object.entries(PERIODS).map(([k, l]) => chip('period', k, l, o.period)).join('')}</div>
-      <span class="img-sub">Matchs Counter-Strike 2 pris en compte</span>
-      <div class="chips">${Object.entries(MODES).map(([k, l]) => chip('mode', k, l, o.mode)).join('')}</div>
+      ${modes ? `<span class="img-sub">Matchs Counter-Strike 2 pris en compte</span>
+      <div class="chips">${Object.entries(MODES).map(([k, l]) => chip('mode', k, l, o.mode)).join('')}</div>` : ''}
     </fieldset>`;
   const topBox = (split = true) => `<fieldset><legend>Nombre de lignes</legend>
       <div class="chips">${[3, 5, 10, 20].map((n) => chip('top', n, `Top ${n}`, o.top)).join('')}</div>
@@ -894,19 +896,28 @@ function imagesPage() {
       </fieldset>
       ${topBox()}`;
   } else if (o.view === 'player') {
-    controls = `<fieldset><legend>Joueur</legend>${select('player', o.player || csPeople[0]?.id, csPeople)}
-      <p class="img-hint">Tous ses rangs (Counter-Strike 2, Valorant et LoL quand le pseudo est le même) et ses stats sur la période.</p></fieldset>${periodBox()}`;
+    const list = peopleFor(o.vgame);
+    controls = `<fieldset><legend>Jeu</legend>${gameChips('vgame', o.vgame)}</fieldset>
+      <fieldset><legend>Joueur</legend>${select('player', list.some((p) => p.id === o.player) ? o.player : list[0]?.id, list)}
+      <p class="img-hint">Ses rangs dans tous les jeux (même compte Steam ou même pseudo) et ses stats ${esc(GAME_TITLE[o.vgame])} sur la période.</p></fieldset>${periodBox('Période', o.vgame === 'cs')}`;
   } else if (o.view === 'versus') {
-    controls = `<fieldset><legend>Joueurs</legend>${select('a', o.a || csPeople[0]?.id, csPeople)}<span class="img-sub">contre</span>${select('b', o.b || csPeople[1]?.id, csPeople)}</fieldset>${periodBox()}`;
+    const list = peopleFor(o.vgame);
+    const a = list.some((p) => p.id === o.a) ? o.a : list[0]?.id;
+    const b = list.some((p) => p.id === o.b && p.id !== a) ? o.b : list.find((p) => p.id !== a)?.id;
+    controls = `<fieldset><legend>Jeu</legend>${gameChips('vgame', o.vgame)}</fieldset>
+      <fieldset><legend>Joueurs</legend>${select('a', a, list)}<span class="img-sub">contre</span>${select('b', b, list)}</fieldset>${periodBox('Période', o.vgame === 'cs')}`;
   } else if (o.view === 'recap') {
-    controls = `<fieldset><legend>Mois</legend><div class="chips">${chip('month', 'this', 'Ce mois-ci', o.month)}${chip('month', 'last', 'Mois dernier', o.month)}</div>
-      <p class="img-hint">Montées FACEIT et Premier, le plus de matchs par jeu, meilleur match, aces, plus longue série, le plus en forme et le meilleur stack. Posté aussi tout seul sur Discord le 1er de chaque mois.</p></fieldset>`;
+    controls = `<fieldset><legend>Jeu</legend><div class="chips">${chip('rgame', 'all', 'Tous les jeux', o.rgame)}</div>${gameChips('rgame', o.rgame)}</fieldset>
+      <fieldset><legend>Mois</legend><div class="chips">${chip('month', 'this', 'Ce mois-ci', o.month)}${chip('month', 'last', 'Mois dernier', o.month)}</div>
+      <p class="img-hint">Plus grosse montée de rang, le plus de matchs, meilleur match, plus longue série, le plus en forme et le meilleur stack. « Tous les jeux » est la version postée sur Discord le 1er de chaque mois.</p></fieldset>`;
   } else if (o.view === 'maps' || o.view === 'records' || o.view === 'streaks') {
-    controls = `<fieldset><legend>Jeu</legend>${gameChips('vgame', o.vgame)}${o.view === 'maps' && o.vgame === 'lol' ? '<p class="img-hint">En League of Legends, ce sont les champions.</p>' : ''}</fieldset>${periodBox()}${o.view !== 'records' ? topBox(false) : ''}`;
+    const g = o.view === 'maps' && o.vgame === 'deadlock' ? 'cs' : o.vgame;
+    controls = `<fieldset><legend>Jeu</legend>${gameChips('vgame', g, true, o.view !== 'maps' && hasDl)}${o.view === 'maps' && g === 'lol' ? '<p class="img-hint">En League of Legends, ce sont les champions.</p>' : ''}</fieldset>${periodBox('Période', g === 'cs')}${o.view !== 'records' ? topBox(false) : ''}`;
   } else if (o.view === 'progress') {
-    controls = `<fieldset><legend>Courbe</legend><div class="chips">${chip('metric', 'elo', 'ELO FACEIT', o.metric)}${chip('metric', 'premier', 'Premier', o.metric)}</div>
+    controls = `<fieldset><legend>Courbe</legend><div class="chips">${[['elo', 'ELO FACEIT'], ['premier', 'Premier'], ['valorant', 'Valorant'], ['lol', 'League of Legends'], ...(hasDl ? [['deadlock', 'Deadlock']] : [])].map(([k, l]) => chip('metric', k, l, o.metric)).join('')}</div>
       <span class="img-sub">Joueurs (les mieux classés)</span><div class="chips">${[3, 5, 8].map((n) => chip('count', n, `${n} joueurs`, o.count)).join('')}</div></fieldset>
-      <fieldset><legend>Période</legend><div class="chips">${chip('period', 'profile', '90 derniers jours', o.period)}${chip('period', '30d', '30 derniers jours', o.period)}${chip('period', 'faceit', 'Saison FACEIT', o.period)}${chip('period', 'premier', 'Saison Premier', o.period)}</div></fieldset>`;
+      <fieldset><legend>Période</legend><div class="chips">${chip('period', 'profile', '90 derniers jours', o.period)}${chip('period', '30d', '30 derniers jours', o.period)}${chip('period', 'faceit', 'Saison FACEIT', o.period)}${chip('period', 'premier', 'Saison Premier', o.period)}</div>
+      ${['valorant', 'lol', 'deadlock'].includes(o.metric) ? '<p class="img-hint">L’historique Valorant, LoL et Deadlock démarre avec cette version du site : les courbes se remplissent jour après jour.</p>' : ''}</fieldset>`;
   }
 
   return win('Générateur d’images', `<div class="img-tool">
@@ -954,9 +965,9 @@ function visualCtx(range = periodRange()) {
 function renderVisual() {
   const o = state.img;
   const opts = { ...o, base: BASE, top: topOf(o.top) };
-  if (o.view === 'player') return playerCard(visualCtx(), opts);
-  if (o.view === 'versus') return versus(visualCtx(), opts);
-  if (o.view === 'maps') return maps(visualCtx(), { ...opts, game: o.vgame });
+  if (o.view === 'player') return playerCard(visualCtx(), { ...opts, game: o.vgame });
+  if (o.view === 'versus') return versus(visualCtx(), { ...opts, game: o.vgame });
+  if (o.view === 'maps') return maps(visualCtx(), { ...opts, game: o.vgame === 'deadlock' ? 'cs' : o.vgame });
   if (o.view === 'records') return records(visualCtx(), { ...opts, game: o.vgame });
   if (o.view === 'streaks') return streaks(visualCtx(), { ...opts, game: o.vgame });
   if (o.view === 'progress') return progress(visualCtx(), { ...opts, count: Number(o.count) || 5 });
@@ -964,7 +975,7 @@ function renderVisual() {
     // Récap : tous les modes Counter-Strike 2 sur le mois choisi.
     const mode = o.mode;
     o.mode = 'all';
-    const html = recap(visualCtx(monthRange(o.month)), opts);
+    const html = recap(visualCtx(monthRange(o.month)), { ...opts, game: o.rgame });
     o.mode = mode;
     return html;
   }
